@@ -8,8 +8,10 @@
 pub mod area;
 pub mod inspector;
 pub mod layout;
+pub mod map2d;
 pub mod node_editor;
 pub mod scene;
+pub mod seeds;
 pub mod shell;
 pub mod terrain_view;
 pub mod undo;
