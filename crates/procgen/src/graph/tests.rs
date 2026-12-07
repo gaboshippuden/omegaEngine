@@ -96,7 +96,11 @@ fn reference(graph: &DensityGraph, seed: u64, id: NodeId, p: [f64; 3]) -> f64 {
                 octaves: *octaves,
                 ..FractalParams::default()
             };
-            v[ax] + amplitude * fbm(params, v[0] * f, v[1] * f, v[2] * f, |a, b, c| src.sample(a, b, c))
+            v[ax]
+                + amplitude
+                    * fbm(params, v[0] * f, v[1] * f, v[2] * f, |a, b, c| {
+                        src.sample(a, b, c)
+                    })
         }
         NodeOp::YGradient { height } => ev(*height) - p[1],
         NodeOp::Add(a, b) => ev(*a) + ev(*b),
@@ -172,7 +176,8 @@ fn ron_roundtrip() {
 
 #[test]
 fn load_from_file() {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/worldgen/default.ron");
+    let path =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/worldgen/default.ron");
     let g = DensityGraph::load(&path).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(g, default_graph());
     assert!(matches!(
@@ -194,7 +199,11 @@ fn compiled_matches_reference_interpreter() {
         ];
         let want = reference(&g, 99, g.output, p);
         let got = c.density(DVec3::new(p[0], p[1], p[2]));
-        assert_eq!(want.to_bits(), got.to_bits(), "muestra {i} en {p:?}: {want} vs {got}");
+        assert_eq!(
+            want.to_bits(),
+            got.to_bits(),
+            "muestra {i} en {p:?}: {want} vs {got}"
+        );
     }
 }
 
@@ -256,7 +265,11 @@ fn has_caves_and_mountains() {
     let mut cave_air = 0;
     let mut max_h: f64 = f64::NEG_INFINITY;
     for _ in 0..20_000 {
-        let p = DVec3::new(r.range_f64(-4e3, 4e3), r.range_f64(-120.0, -20.0), r.range_f64(-4e3, 4e3));
+        let p = DVec3::new(
+            r.range_f64(-4e3, 4e3),
+            r.range_f64(-120.0, -20.0),
+            r.range_f64(-4e3, 4e3),
+        );
         if c.density(p) < 0.0 {
             cave_air += 1;
         }
@@ -280,7 +293,11 @@ fn deterministic_and_seed_dependent() {
     let b = compiled(42);
     let other = compiled(43);
     let key = ChunkKey::new(0, I64Vec3::new(2, 0, -1));
-    let (mut sa, mut sb, mut so) = (ChunkSamples::new(), ChunkSamples::new(), ChunkSamples::new());
+    let (mut sa, mut sb, mut so) = (
+        ChunkSamples::new(),
+        ChunkSamples::new(),
+        ChunkSamples::new(),
+    );
     a.sample_chunk(key, &mut sa);
     b.sample_chunk(key, &mut sb);
     other.sample_chunk(key, &mut so);
@@ -399,17 +416,23 @@ fn small_graph_semantics() {
         vec![
             node(1, NodeOp::Constant(10.0)),
             node(2, NodeOp::YGradient { height: 1 }),
-            node(3, NodeOp::Curve {
-                input: 2,
-                points: vec![(-1.0, -2.0), (1.0, 2.0)],
-            }),
+            node(
+                3,
+                NodeOp::Curve {
+                    input: 2,
+                    points: vec![(-1.0, -2.0), (1.0, 2.0)],
+                },
+            ),
             node(4, NodeOp::Constant(0.25)),
             node(5, NodeOp::Lerp { a: 2, b: 3, t: 4 }),
-            node(6, NodeOp::Clamp {
-                input: 5,
-                min: -5.0,
-                max: 5.0,
-            }),
+            node(
+                6,
+                NodeOp::Clamp {
+                    input: 5,
+                    min: -5.0,
+                    max: 5.0,
+                },
+            ),
         ],
         6,
     );
@@ -510,7 +533,10 @@ fn bench_sample_chunk() {
     }
     let n = u32::try_from(keys.len() * reps).unwrap_or(1);
     let per = t.elapsed() / n;
-    println!("sample_chunk (superficie, 35³ muestras): {per:?} por chunk ({} chunks)", keys.len());
+    println!(
+        "sample_chunk (superficie, 35³ muestras): {per:?} por chunk ({} chunks)",
+        keys.len()
+    );
 
     let deep = ChunkKey::new(0, I64Vec3::new(0, -3, 0));
     let air = ChunkKey::new(0, I64Vec3::new(0, 12, 0));

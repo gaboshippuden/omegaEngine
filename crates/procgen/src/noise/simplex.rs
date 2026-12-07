@@ -218,4 +218,3 @@ mod tests {
         assert!(n.noise2(0.0, 0.0).abs() < 1e-12);
     }
 }
-

@@ -178,7 +178,9 @@ pub enum NodeOp {
         coords: Coords,
     },
     /// Altura de terreno típica: `height - y` (sólido bajo la altura).
-    YGradient { height: NodeId },
+    YGradient {
+        height: NodeId,
+    },
     Add(NodeId, NodeId),
     Sub(NodeId, NodeId),
     Mul(NodeId, NodeId),
@@ -187,10 +189,22 @@ pub enum NodeOp {
     Abs(NodeId),
     Neg(NodeId),
     /// `input * scale + offset` (dos operaciones separadas, sin FMA).
-    Affine { input: NodeId, scale: f64, offset: f64 },
-    Clamp { input: NodeId, min: f64, max: f64 },
+    Affine {
+        input: NodeId,
+        scale: f64,
+        offset: f64,
+    },
+    Clamp {
+        input: NodeId,
+        min: f64,
+        max: f64,
+    },
     /// `a + (b - a) * t`.
-    Lerp { a: NodeId, b: NodeId, t: NodeId },
+    Lerp {
+        a: NodeId,
+        b: NodeId,
+        t: NodeId,
+    },
     /// Curva lineal a trozos por puntos `(x, y)` con `x` estrictamente creciente; fuera del
     /// rango se extiende el primer/último valor.
     Curve {
@@ -201,7 +215,10 @@ pub enum NodeOp {
     /// bilineal en `(x, z)` si `input` no depende de `y`). Abarata subgrafos caros y suaves
     /// (cuevas, alturas): en un chunk de LOD 0 con `cell = 4` hay ~64 veces menos
     /// evaluaciones. Si una muestra cae justo en la rejilla (LOD gruesos) no se interpola.
-    Coarse { input: NodeId, cell: f64 },
+    Coarse {
+        input: NodeId,
+        cell: f64,
+    },
 }
 
 impl NodeOp {
@@ -243,7 +260,11 @@ impl NodeOp {
             | Self::Fractal { coords: c, .. }
             | Self::Warp { coords: c, .. } => coords(c),
             Self::YGradient { height } => vec![("height", Some(*height))],
-            Self::Add(a, b) | Self::Sub(a, b) | Self::Mul(a, b) | Self::Min(a, b) | Self::Max(a, b) => {
+            Self::Add(a, b)
+            | Self::Sub(a, b)
+            | Self::Mul(a, b)
+            | Self::Min(a, b)
+            | Self::Max(a, b) => {
                 vec![("a", Some(*a)), ("b", Some(*b))]
             }
             Self::Abs(i)
@@ -338,7 +359,11 @@ fn check_positive(node: NodeId, param: &'static str, v: f64) -> Result<(), Graph
     if v.is_finite() && v > 0.0 {
         Ok(())
     } else {
-        Err(invalid(node, param, format!("debe ser finito y > 0 (es {v})")))
+        Err(invalid(
+            node,
+            param,
+            format!("debe ser finito y > 0 (es {v})"),
+        ))
     }
 }
 
@@ -391,7 +416,11 @@ fn validate_params(node: &Node) -> Result<(), GraphError> {
             check_octaves(id, *octaves)?;
             check_positive(id, "lacunarity", *lacunarity)?;
             if !(gain.is_finite() && *gain >= 0.0) {
-                return Err(invalid(id, "gain", format!("debe ser finito y >= 0 (es {gain})")));
+                return Err(invalid(
+                    id,
+                    "gain",
+                    format!("debe ser finito y >= 0 (es {gain})"),
+                ));
             }
             check_coords(id, *noise, coords)
         }

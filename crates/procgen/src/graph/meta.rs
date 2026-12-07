@@ -87,7 +87,10 @@ const fn f64p(
 const OUT: &[PortInfo] = &[port("value", "Valor escalar")];
 const COORDS: &[PortInfo] = &[
     opt("x", "Coordenada X (por defecto, la de la muestra)"),
-    opt("y", "Coordenada Y (por defecto, la de la muestra; ignorada en 2D)"),
+    opt(
+        "y",
+        "Coordenada Y (por defecto, la de la muestra; ignorada en 2D)",
+    ),
     opt("z", "Coordenada Z (por defecto, la de la muestra)"),
 ];
 const AB: &[PortInfo] = &[port("a", "Primer operando"), port("b", "Segundo operando")];
@@ -156,7 +159,12 @@ static NODE_TYPES: &[NodeTypeInfo] = &[
         params: &[f64p("value", 0.0, -1000.0, 1000.0, "Valor")],
     },
     simple("PosX", "Entrada", "Coordenada X de la muestra (m)", &[]),
-    simple("PosY", "Entrada", "Coordenada Y (vertical) de la muestra (m)", &[]),
+    simple(
+        "PosY",
+        "Entrada",
+        "Coordenada Y (vertical) de la muestra (m)",
+        &[],
+    ),
     simple("PosZ", "Entrada", "Coordenada Z de la muestra (m)", &[]),
     NodeTypeInfo {
         name: "Noise",
@@ -185,8 +193,20 @@ static NODE_TYPES: &[NodeTypeInfo] = &[
             P_SEED,
             P_FREQ,
             P_OCTAVES,
-            f64p("lacunarity", 2.0, 1.0, 4.0, "Multiplicador de frecuencia por octava"),
-            f64p("gain", 0.5, 0.0, 1.0, "Multiplicador de amplitud por octava"),
+            f64p(
+                "lacunarity",
+                2.0,
+                1.0,
+                4.0,
+                "Multiplicador de frecuencia por octava",
+            ),
+            f64p(
+                "gain",
+                0.5,
+                0.0,
+                1.0,
+                "Multiplicador de amplitud por octava",
+            ),
         ],
     },
     NodeTypeInfo {
@@ -220,7 +240,12 @@ static NODE_TYPES: &[NodeTypeInfo] = &[
     simple("Add", "Matemáticas", "a + b", AB),
     simple("Sub", "Matemáticas", "a - b", AB),
     simple("Mul", "Matemáticas", "a * b", AB),
-    simple("Min", "Matemáticas", "min(a, b) (unión de aire / intersección de sólido)", AB),
+    simple(
+        "Min",
+        "Matemáticas",
+        "min(a, b) (unión de aire / intersección de sólido)",
+        AB,
+    ),
     simple("Max", "Matemáticas", "max(a, b) (unión de sólido)", AB),
     simple("Abs", "Matemáticas", "|input|", INPUT),
     simple("Neg", "Matemáticas", "-input", INPUT),
@@ -250,7 +275,11 @@ static NODE_TYPES: &[NodeTypeInfo] = &[
         "Lerp",
         "Matemáticas",
         "a + (b - a) * t",
-        &[port("a", "Valor con t = 0"), port("b", "Valor con t = 1"), port("t", "Mezcla")],
+        &[
+            port("a", "Valor con t = 0"),
+            port("b", "Valor con t = 1"),
+            port("t", "Mezcla"),
+        ],
     ),
     NodeTypeInfo {
         name: "Curve",

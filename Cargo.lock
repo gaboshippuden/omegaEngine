@@ -2457,6 +2457,13 @@ dependencies = [
 [[package]]
 name = "seed_probe"
 version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "omega_core",
+ "omega_procgen",
+ "ron",
+ "xxhash-rust",
+]
 
 [[package]]
 name = "self_cell"

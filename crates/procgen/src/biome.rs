@@ -202,7 +202,11 @@ impl BiomeSampler {
             .sum();
         // Saturante y determinista; posiciones en metros, lejos de i64::MAX.
         #[allow(clippy::cast_possible_truncation)]
-        let cell = (p[0].floor() as i64, p[1].floor() as i64, p[2].floor() as i64);
+        let cell = (
+            p[0].floor() as i64,
+            p[1].floor() as i64,
+            p[2].floor() as i64,
+        );
         let r = hash_to_unit(hash3(self.dither_seed, cell.0, cell.1, cell.2)) * sum;
         let mut acc = 0.0;
         let mut last = 0;
@@ -286,7 +290,11 @@ mod tests {
         let mut r = SplitMix64::new(1);
         let (mut a, mut b) = (Vec::new(), Vec::new());
         for _ in 0..2_000 {
-            let p = [r.range_f64(-5e3, 5e3), r.range_f64(0.0, 300.0), r.range_f64(-5e3, 5e3)];
+            let p = [
+                r.range_f64(-5e3, 5e3),
+                r.range_f64(0.0, 300.0),
+                r.range_f64(-5e3, 5e3),
+            ];
             s.weights(s.climate(p), &mut a);
             let sum: f64 = a.iter().sum();
             assert!((sum - 1.0).abs() < 1e-9);

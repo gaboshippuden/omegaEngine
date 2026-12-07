@@ -245,7 +245,11 @@ pub(crate) fn coarse_interp(
         }
     };
     let a = plane(iy);
-    if ty == 0.0 { a } else { lerp(a, plane(iy + 1), ty) }
+    if ty == 0.0 {
+        a
+    } else {
+        lerp(a, plane(iy + 1), ty)
+    }
 }
 
 /// Posición del mundo de una esquina de rejilla (`y` libre en 2D).
@@ -262,9 +266,7 @@ impl Program {
     fn eval_point(&self, p: [f64; 3]) -> f64 {
         with_regs(self.instrs.len(), |regs| {
             self.run_single(p, regs);
-            self.roots
-                .first()
-                .map_or(0.0, |&r| rd(regs, 1, r, 0))
+            self.roots.first().map_or(0.0, |&r| rd(regs, 1, r, 0))
         })
     }
 
@@ -309,7 +311,15 @@ impl Program {
                 let Some(first) = out.get_mut(..1) else {
                     continue;
                 };
-                self.eval_block(&ins.op, lanes, src, stride, first, &[true], ctx.as_deref_mut());
+                self.eval_block(
+                    &ins.op,
+                    lanes,
+                    src,
+                    stride,
+                    first,
+                    &[true],
+                    ctx.as_deref_mut(),
+                );
                 let v = first.first().copied().unwrap_or(0.0);
                 out.fill(v);
                 continue;
@@ -430,7 +440,9 @@ impl Program {
                 is3d,
                 slot,
             } => {
-                let mut cache = ctx.and_then(|c| c.caches.get_mut(*slot)).and_then(Option::as_mut);
+                let mut cache = ctx
+                    .and_then(|c| c.caches.get_mut(*slot))
+                    .and_then(Option::as_mut);
                 each!(|l| {
                     let p = [lanes.pos(0, l), lanes.pos(1, l), lanes.pos(2, l)];
                     let mut corner = |c: [i64; 3]| {
@@ -721,7 +733,8 @@ impl Builder<'_> {
                 let ok = if u == lazy {
                     cons.iter().all(|&c| c == op)
                 } else {
-                    cons.iter().all(|&c| in_set.get(c).copied().unwrap_or(false))
+                    cons.iter()
+                        .all(|&c| in_set.get(c).copied().unwrap_or(false))
                 };
                 if ok {
                     if let Some(s) = in_set.get_mut(u) {
@@ -1109,8 +1122,16 @@ impl CompiledGraph {
                 if step >= cell {
                     return None;
                 }
-                let lo = [grid(first.x, cell).0, grid(first.y, cell).0, grid(first.z, cell).0];
-                let hi = [grid(last.x, cell).0, grid(last.y, cell).0, grid(last.z, cell).0];
+                let lo = [
+                    grid(first.x, cell).0,
+                    grid(first.y, cell).0,
+                    grid(first.z, cell).0,
+                ];
+                let hi = [
+                    grid(last.x, cell).0,
+                    grid(last.y, cell).0,
+                    grid(last.z, cell).0,
+                ];
                 let mut dims = [1_usize; 3];
                 for axis in 0..3 {
                     if axis == 1 && !is3d {
@@ -1172,7 +1193,8 @@ impl DensityField for CompiledGraph {
                     y: &ys,
                     z: &zs,
                 };
-                self.program.run(&lanes, LANES, &mut regs, true, Some(&mut ctx));
+                self.program
+                    .run(&lanes, LANES, &mut regs, true, Some(&mut ctx));
                 let mut climate: Option<Climate> = None;
                 for y in 0..LANES {
                     let p = [xs[y], ys[y], zs[y]];

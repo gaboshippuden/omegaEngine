@@ -10,3 +10,8 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+omega_core.workspace = true
+omega_procgen.workspace = true
+xxhash-rust.workspace = true
+ron.workspace = true
+anyhow.workspace = true

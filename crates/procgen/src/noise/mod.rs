@@ -7,8 +7,8 @@
 //!
 //! [`NoiseKind`] + [`NoiseSource`] unifican los tipos para el grafo de densidad.
 
-mod perm;
 mod perlin;
+mod perm;
 mod simplex;
 mod worley;
 
@@ -179,7 +179,13 @@ fn octave_point(o: usize, x: f64, y: f64, z: f64) -> (f64, f64, f64) {
 /// fBm: suma de octavas normalizada por la suma de amplitudes. Si `noise` está en `[a, b]`,
 /// el resultado también.
 #[inline]
-pub fn fbm(params: FractalParams, x: f64, y: f64, z: f64, noise: impl Fn(f64, f64, f64) -> f64) -> f64 {
+pub fn fbm(
+    params: FractalParams,
+    x: f64,
+    y: f64,
+    z: f64,
+    noise: impl Fn(f64, f64, f64) -> f64,
+) -> f64 {
     let octaves = params.octaves.clamp(1, MAX_OCTAVES) as usize;
     let (mut fx, mut fy, mut fz) = (x, y, z);
     let mut amp = 1.0;
@@ -304,7 +310,10 @@ mod tests {
             }
             // El rango se aprovecha (escala razonable, sin recortes masivos).
             if lo < 0.0 {
-                assert!(seen_hi > 0.5 && seen_lo < -0.5, "{kind:?}: {seen_lo}..{seen_hi}");
+                assert!(
+                    seen_hi > 0.5 && seen_lo < -0.5,
+                    "{kind:?}: {seen_lo}..{seen_hi}"
+                );
             } else {
                 assert!(seen_hi > 0.5, "{kind:?}: {seen_lo}..{seen_hi}");
             }
@@ -331,7 +340,10 @@ mod tests {
                 cp += 1;
             }
         }
-        assert!(c2 < n / 1000 && c3 < n / 1000 && cp < n / 1000, "{c2} {c3} {cp}");
+        assert!(
+            c2 < n / 1000 && c3 < n / 1000 && cp < n / 1000,
+            "{c2} {c3} {cp}"
+        );
     }
 
     #[test]
@@ -344,7 +356,10 @@ mod tests {
                 let a = src.sample(x, y, z);
                 let b = src.sample(x + eps, y - eps, z + eps);
                 // Gradiente acotado: cambio pequeño para desplazamiento pequeño.
-                assert!((a - b).abs() < 0.01, "{kind:?} salto {a} -> {b} en ({x},{y},{z})");
+                assert!(
+                    (a - b).abs() < 0.01,
+                    "{kind:?} salto {a} -> {b} en ({x},{y},{z})"
+                );
             }
         }
     }
