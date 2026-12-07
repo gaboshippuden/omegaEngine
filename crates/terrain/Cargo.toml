@@ -11,3 +11,4 @@ workspace = true
 
 [dependencies]
 omega_core.workspace = true
+serde.workspace = true
