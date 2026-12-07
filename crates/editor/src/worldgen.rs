@@ -155,8 +155,15 @@ impl WorldGenState {
     /// Densidad en `p` con las ediciones aplicadas (`None` sin grafo compilado).
     #[must_use]
     pub fn density_at(&self, p: DVec3) -> Option<f64> {
+        self.density_before(p, self.edits.len())
+    }
+
+    /// Densidad en `p` aplicando solo las primeras `count` ediciones.
+    #[must_use]
+    pub fn density_before(&self, p: DVec3, count: usize) -> Option<f64> {
         let field = self.compiled.as_ref()?;
-        let sample = edit_sample(p, field.sample(p), &self.edits.affecting_point(p));
+        let edits = self.edits.affecting_point_before(p, count);
+        let sample = edit_sample(p, field.sample(p), &edits);
         Some(f64::from(sample.density))
     }
 

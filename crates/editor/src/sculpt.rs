@@ -118,7 +118,13 @@ impl SculptTool {
             && let Some(pos) = pointer
         {
             let (origin, dir) = pointer_ray(camera, rect, pos);
-            self.hover = raycast(worldgen, origin, dir);
+            // Durante un trazo el rayo ve el terreno de antes del trazo: si no, cada toque
+            // apuntaría al fondo del anterior y el trazo se hundiría en escalera.
+            let count = self
+                .stroke
+                .as_ref()
+                .map_or(worldgen.edits().len(), |s| s.base_len);
+            self.hover = raycast_before(worldgen, origin, dir, count);
         }
 
         let painting = primary && !secondary && response.is_pointer_button_down_on();
@@ -282,9 +288,21 @@ pub fn pointer_ray(camera: &ViewportCamera, rect: Rect, pos: egui::Pos2) -> (DVe
 /// Primer punto sólido del campo (grafo + ediciones) a lo largo del rayo.
 #[must_use]
 pub fn raycast(worldgen: &WorldGenState, origin: DVec3, dir: DVec3) -> Option<DVec3> {
+    raycast_before(worldgen, origin, dir, worldgen.edits().len())
+}
+
+/// Como [`raycast`] contando solo las primeras `count` ediciones.
+#[must_use]
+pub fn raycast_before(
+    worldgen: &WorldGenState,
+    origin: DVec3,
+    dir: DVec3,
+    count: usize,
+) -> Option<DVec3> {
+    let density = |p: DVec3| worldgen.density_before(p, count);
     let mut t = 0.0;
     let mut prev_t = 0.0;
-    let mut d = worldgen.density_at(origin)?;
+    let mut d = density(origin)?;
     if d > 0.0 {
         return None; // la cámara está dentro del terreno
     }
@@ -293,7 +311,7 @@ pub fn raycast(worldgen: &WorldGenState, origin: DVec3, dir: DVec3) -> Option<DV
         let step = (d.abs() * 0.5).clamp(0.25, 16.0);
         prev_t = t;
         t += step;
-        d = worldgen.density_at(origin + dir * t)?;
+        d = density(origin + dir * t)?;
         if d > 0.0 {
             break;
         }
@@ -305,7 +323,7 @@ pub fn raycast(worldgen: &WorldGenState, origin: DVec3, dir: DVec3) -> Option<DV
     let (mut lo, mut hi) = (prev_t, t);
     for _ in 0..12 {
         let mid = f64::midpoint(lo, hi);
-        if worldgen.density_at(origin + dir * mid)? > 0.0 {
+        if density(origin + dir * mid)? > 0.0 {
             hi = mid;
         } else {
             lo = mid;

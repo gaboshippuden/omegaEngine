@@ -196,11 +196,19 @@ impl EditLog {
     /// Ediciones cuya caja contiene `p`, en orden de aplicación.
     #[must_use]
     pub fn affecting_point(&self, p: DVec3) -> Vec<&TerrainEdit> {
+        self.affecting_point_before(p, self.edits.len())
+    }
+
+    /// Como [`EditLog::affecting_point`] pero solo entre las primeras `count` ediciones
+    /// (p. ej. el terreno tal como estaba al empezar un trazo).
+    #[must_use]
+    pub fn affecting_point_before(&self, p: DVec3, count: usize) -> Vec<&TerrainEdit> {
         let (cell, _) = cell_range((p, p));
         let Some(ids) = self.index.get(&I64Vec3Key(cell.x, cell.y, cell.z)) else {
             return Vec::new();
         };
         ids.iter()
+            .filter(|&&id| (id as usize) < count)
             .filter_map(|&id| self.edits.get(id as usize))
             .filter(|e| overlaps(e.bounds(), (p, p)))
             .collect()
