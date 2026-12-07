@@ -5,7 +5,8 @@ Motor procedural de zombies en Rust, desde cero. La especificación completa y v
 
 ## Estado
 
-- **Hito activo: M0 — Bootstrap** (ver sección 10 de la spec).
+- M0 — Bootstrap: **cerrado** (2026-12-07, CI en verde).
+- **Hito activo: M1 — Cascarón del editor** (ver sección 10 de la spec).
 
 ## Recordatorios clave (resumen; la spec manda)
 
