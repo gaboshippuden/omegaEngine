@@ -15,6 +15,7 @@ pub mod undo;
 pub mod viewport;
 pub mod workspace;
 pub mod worldgen;
+pub mod worldgen_ui;
 
 mod host;
 
