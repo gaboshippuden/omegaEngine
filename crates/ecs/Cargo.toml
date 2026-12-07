@@ -1,0 +1,12 @@
+[package]
+name = "omega_ecs"
+description = "ECS por arquetipos: entidades con generación, queries, recursos, eventos y Commands."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]

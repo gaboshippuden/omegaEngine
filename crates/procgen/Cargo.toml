@@ -1,0 +1,12 @@
+[package]
+name = "omega_procgen"
+description = "Ruido propio, grafos de densidad, biomas y RNG determinista."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]

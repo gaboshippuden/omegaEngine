@@ -1,0 +1,12 @@
+[package]
+name = "omega_save"
+description = "Guardado semilla + deltas con versionado y migraciones."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]

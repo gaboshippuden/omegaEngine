@@ -1,0 +1,12 @@
+[package]
+name = "omega_anim"
+description = "Esqueletos, blending y VAT (texturas de animación de vértices)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]

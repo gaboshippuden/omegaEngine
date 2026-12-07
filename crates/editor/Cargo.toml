@@ -1,0 +1,12 @@
+[package]
+name = "omega_editor"
+description = "Editor estilo Blender: workspaces, áreas, herramientas, undo y play-in-editor."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]

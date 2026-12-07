@@ -1,0 +1,12 @@
+[package]
+name = "asset_baker"
+description = "Cocina glTF/imágenes al formato de assets del motor."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]

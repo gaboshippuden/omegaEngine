@@ -1,0 +1,44 @@
+[workspace]
+resolver = "3"
+members = ["crates/*", "crates/reflect/reflect_derive", "apps/*", "tools/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "UNLICENSED"
+publish = false
+
+[workspace.lints.rust]
+# `unsafe` solo en módulos marcados (ecs::storage, render::gpu, FFI) con `#[allow(unsafe_code)]`
+# y comentario `// SAFETY:`. Con `-D warnings` en CI esto es efectivamente un deny.
+unsafe_code = "warn"
+
+[workspace.lints.clippy]
+all = { level = "deny", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+
+[workspace.dependencies]
+# Solo las dependencias en uso; se añaden al empezar a usarlas.
+# Lista aprobada completa y versiones previstas: docs/DEPENDENCIES.md (spec §4).
+
+# --- Internos ---
+omega_core = { path = "crates/core" }
+omega_platform = { path = "crates/platform" }
+omega_render = { path = "crates/render" }
+
+# --- Externos aprobados ---
+# wgpu/winit fijados a lo que soporta egui-wgpu 0.38 (wgpu ^30, winit ^0.30).
+wgpu = "30"
+winit = "0.30.13"
+glam = "0.34"
+thiserror = "2"
+anyhow = "1"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+puffin = "0.20"
+
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3

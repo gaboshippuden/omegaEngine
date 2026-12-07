@@ -1,0 +1,12 @@
+[package]
+name = "vat_baker"
+description = "Cocina animaciones a texturas de animación de vértices (VAT)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]

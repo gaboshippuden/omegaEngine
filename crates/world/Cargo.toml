@@ -1,0 +1,12 @@
+[package]
+name = "omega_world"
+description = "Streaming de chunks, sectores, origen flotante y prioridades."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]

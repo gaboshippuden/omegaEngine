@@ -1,0 +1,12 @@
+[package]
+name = "omega_physics"
+description = "Colisión, controlador de personaje y raycasts (sin rigidbodies)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]

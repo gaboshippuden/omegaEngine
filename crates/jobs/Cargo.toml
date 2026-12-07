@@ -1,0 +1,12 @@
+[package]
+name = "omega_jobs"
+description = "Scheduler de sistemas por fases y job system con prioridad y cancelación sobre rayon."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
