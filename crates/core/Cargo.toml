@@ -1,0 +1,18 @@
+[package]
+name = "omega_core"
+description = "Tipos base, ids, matemáticas extra, coordenadas, errores, logging y profiling."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+# Regla: omega_core no depende de ningún otro crate del workspace.
+[dependencies]
+glam.workspace = true
+puffin.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
