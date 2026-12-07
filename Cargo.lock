@@ -1956,6 +1956,9 @@ version = "0.1.0"
 [[package]]
 name = "omega_terrain"
 version = "0.1.0"
+dependencies = [
+ "omega_core",
+]
 
 [[package]]
 name = "omega_world"
