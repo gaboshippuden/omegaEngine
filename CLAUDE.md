@@ -8,7 +8,8 @@ Motor procedural **genérico** en Rust, desde cero, para varios proyectos (el pr
 - M0 — Bootstrap: **cerrado** (2026-12-07, CI en verde).
 - M1 — Cascarón del editor: **cerrado** (2026-12-07, CI en verde).
 - M2 — Núcleo: **cerrado** (2026-12-07, CI en verde).
-- **Hito activo: M3 — Terreno** (ver sección 10 de la spec).
+- M3 — Terreno: **cerrado** (2026-12-07, CI en verde).
+- **Hito activo: M4** (ver sección 10 de la spec).
 
 ## Recordatorios clave (resumen; la spec manda)
 
