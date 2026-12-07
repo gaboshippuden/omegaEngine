@@ -8,7 +8,7 @@
 //! Las posiciones de los nodos viven en el estado del widget (no en el grafo); se inicializan
 //! desde `Node::editor_pos` y se escriben ahí al guardar.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use egui::{Color32, Ui};
 use omega_core::math::DVec3;
@@ -22,7 +22,7 @@ use omega_procgen::{DensityGraph, GraphError};
 use crate::node_editor::{self, InputSocket, NodeEditorState, NodeGraphView, OutputSocket};
 use crate::worldgen::WorldGenState;
 
-/// Archivo que leen/escriben "Guardar" y "Recargar" (relativo al directorio de trabajo).
+/// Grafo usado sin proyecto abierto (relativo al directorio de trabajo).
 pub const DEFAULT_GRAPH_PATH: &str = "assets/worldgen/default.ron";
 
 /// Único tipo de socket del grafo de densidad (escalar `f64`).
@@ -50,6 +50,8 @@ pub struct WorldGenEditor {
     pub probe: [f64; 3],
     /// Último mensaje (guardado, recarga o errores de E/S).
     pub message: Option<String>,
+    /// Archivo del grafo para Guardar/Recargar (el del proyecto abierto).
+    pub graph_path: PathBuf,
     /// Sube con cada edición local (la `revision` no sube si el grafo no compila).
     generation: u64,
     preview: PreviewCache,
@@ -61,6 +63,7 @@ impl Default for WorldGenEditor {
             view: NodeEditorState::default(),
             probe: [0.0, 0.0, 0.0],
             message: None,
+            graph_path: PathBuf::from(DEFAULT_GRAPH_PATH),
             generation: 0,
             preview: PreviewCache::default(),
         }
@@ -640,20 +643,25 @@ impl WorldGenEditor {
                 ui.add(egui::DragValue::new(v).speed(1.0));
             }
             ui.separator();
-            if ui.button("Guardar").clicked() {
-                self.message = Some(match self.save(state, Path::new(DEFAULT_GRAPH_PATH)) {
-                    Ok(()) => format!("Guardado en {DEFAULT_GRAPH_PATH}"),
+            let path = self.graph_path.clone();
+            if ui
+                .button("Guardar")
+                .on_hover_text(path.display().to_string())
+                .clicked()
+            {
+                self.message = Some(match self.save(state, &path) {
+                    Ok(()) => format!("Guardado en {}", path.display()),
                     Err(e) => format!("Error al guardar: {e}"),
                 });
             }
             if ui.button("Recargar").clicked() {
-                match DensityGraph::load(Path::new(DEFAULT_GRAPH_PATH)) {
+                match DensityGraph::load(&path) {
                     Ok(g) => {
                         state.set_graph(g);
                         self.view.positions.clear();
                         self.generation += 1;
                         changed = true;
-                        self.message = Some(format!("Recargado {DEFAULT_GRAPH_PATH}"));
+                        self.message = Some(format!("Recargado {}", path.display()));
                     }
                     Err(e) => self.message = Some(format!("Error al recargar: {e}")),
                 }

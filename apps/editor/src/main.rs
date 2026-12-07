@@ -4,6 +4,7 @@ fn main() -> anyhow::Result<()> {
     omega_core::log::init()?;
     omega_core::profiling::set_enabled(true);
     tracing::info!("omegaEngine editor");
-    omega_editor::app::run()?;
+    // `editor [proyecto]`: ruta a un .oeproj o a su carpeta.
+    omega_editor::app::run(std::env::args_os().nth(1).map(std::path::PathBuf::from))?;
     Ok(())
 }

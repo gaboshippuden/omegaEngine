@@ -20,6 +20,7 @@ use crate::area::EditorType;
 use crate::history::EditorHistory;
 use crate::layout::{self, LAYOUT_FILE_NAME};
 use crate::map2d::{Map2d, surface_height};
+use crate::project::{Project, RecentProjects};
 use crate::scene::EditorScene;
 use crate::sculpt::{SculptTool, StrokeDone};
 use crate::seeds::SeedBrowser;
@@ -205,12 +206,17 @@ fn run_file_request(
     request: FileRequest,
     worldgen: &mut WorldGenState,
     tools: &mut WorldTools,
+    project: Option<&Project>,
 ) -> Option<String> {
     use omega_world::save::{SAVE_EXTENSION, load_from, save_to};
     let dialog = || {
-        rfd::FileDialog::new()
+        let d = rfd::FileDialog::new()
             .add_filter("omegaEngine file (.oef)", &[SAVE_EXTENSION])
-            .set_file_name(format!("mundo.{SAVE_EXTENSION}"))
+            .set_file_name(format!("mundo.{SAVE_EXTENSION}"));
+        match project {
+            Some(p) => d.set_directory(p.worlds_dir()),
+            None => d,
+        }
     };
     match request {
         FileRequest::New => match world_file::new_world(worldgen) {
@@ -266,22 +272,27 @@ fn run_file_request(
 
 /// App del editor para [`omega_platform::run`].
 pub struct EditorApp {
-    /// Layout por proyecto: de momento, el directorio de trabajo.
+    /// `editor_layout.ron` del proyecto (sin proyecto: el del directorio de trabajo).
     layout_path: PathBuf,
+    project: Option<Project>,
     running: Option<Running>,
 }
 
 impl Default for EditorApp {
     fn default() -> Self {
-        Self::new()
+        Self::new(None)
     }
 }
 
 impl EditorApp {
+    /// App con `project` abierto (o sin proyecto).
     #[must_use]
-    pub fn new() -> Self {
+    pub fn new(project: Option<Project>) -> Self {
         Self {
-            layout_path: PathBuf::from(LAYOUT_FILE_NAME),
+            layout_path: project
+                .as_ref()
+                .map_or_else(|| PathBuf::from(LAYOUT_FILE_NAME), Project::layout_path),
+            project,
             running: None,
         }
     }
@@ -331,6 +342,22 @@ impl App for EditorApp {
                 None
             }
         };
+        let mut worldgen = worldgen;
+        let mut tools = WorldTools::default();
+        if let (Some(project), Some(state)) = (&self.project, worldgen.as_mut()) {
+            tools.nodes.graph_path = project.default_graph_path();
+            let path = project.default_world_path();
+            let loaded = omega_world::save::load_from(&path)
+                .map_err(|e| e.to_string())
+                .and_then(|save| world_file::apply_save(state, save));
+            match loaded {
+                Ok(()) => {
+                    shell.set_message(format!("Proyecto {} abierto", project.name()));
+                    tools.world_path = Some(path);
+                }
+                Err(e) => shell.set_message(format!("No se pudo abrir {}: {e}", path.display())),
+            }
+        }
         if let (Some(jobs), Some(worldgen)) = (&jobs, &worldgen) {
             let mut camera = ViewportCamera::default();
             place_camera_above(&mut camera, worldgen, 0.0, 0.0);
@@ -345,7 +372,7 @@ impl App for EditorApp {
             scene: EditorScene::new(),
             jobs,
             worldgen,
-            tools: WorldTools::default(),
+            tools,
             frame_secs: 1.0 / 60.0,
         });
         Ok(())
@@ -415,7 +442,7 @@ impl App for EditorApp {
             shell.ui(ui_ctx, &mut editor_host, &stats);
         });
         if let (Some(request), Some(worldgen)) = (tools.file_request.take(), worldgen.as_mut())
-            && let Some(msg) = run_file_request(request, worldgen, tools)
+            && let Some(msg) = run_file_request(request, worldgen, tools, self.project.as_ref())
         {
             shell.set_message(msg);
         }
@@ -477,14 +504,33 @@ impl App for EditorApp {
     }
 }
 
-/// Abre la ventana del editor y corre el bucle hasta cerrarla.
+/// Abre la ventana del editor y corre el bucle hasta cerrarla. `project_path` (un
+/// `.oeproj` o su carpeta) abre ese proyecto directamente; si falla se arranca sin él.
 ///
 /// # Errors
 /// [`PlatformError`] si no se pudo crear la ventana o el bucle falló.
-pub fn run() -> Result<(), PlatformError> {
+pub fn run(project_path: Option<PathBuf>) -> Result<(), PlatformError> {
+    let project = project_path.and_then(|path| match Project::open(&path) {
+        Ok(p) => Some(p),
+        Err(e) => {
+            tracing::error!(error = %e, path = %path.display(), "no se pudo abrir el proyecto");
+            None
+        }
+    });
+    if let (Some(p), Some(recent_path)) = (&project, RecentProjects::default_path()) {
+        let mut recent = RecentProjects::load(&recent_path);
+        recent.touch(p.manifest_path());
+        if let Err(e) = recent.save(&recent_path) {
+            tracing::warn!(error = %e, "no se pudo guardar la lista de recientes");
+        }
+    }
+    let title = project.as_ref().map_or_else(
+        || "omegaEngine — Editor".to_owned(),
+        |p| format!("{} — omegaEngine", p.name()),
+    );
     let config = WindowConfig {
-        title: "omegaEngine — Editor".to_owned(),
+        title,
         ..WindowConfig::default()
     };
-    omega_platform::run(config, EditorApp::new())
+    omega_platform::run(config, EditorApp::new(project))
 }
