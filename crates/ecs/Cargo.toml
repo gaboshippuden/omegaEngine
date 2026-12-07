@@ -14,3 +14,4 @@ omega_core.workspace = true
 omega_reflect.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
+rayon.workspace = true
