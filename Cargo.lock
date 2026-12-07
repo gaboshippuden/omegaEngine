@@ -541,6 +541,7 @@ dependencies = [
  "omega_core",
  "omega_editor",
  "omega_editor_ui",
+ "omega_jobs",
  "omega_platform",
  "omega_render",
  "tracing",
@@ -1865,9 +1866,9 @@ dependencies = [
  "omega_core",
  "omega_ecs",
  "omega_editor_ui",
- "omega_jobs",
  "omega_reflect",
  "omega_render",
+ "omega_world",
  "ron",
  "serde",
  "thiserror 2.0.21",
@@ -1959,6 +1960,10 @@ version = "0.1.0"
 [[package]]
 name = "omega_world"
 version = "0.1.0"
+dependencies = [
+ "omega_core",
+ "omega_reflect",
+]
 
 [[package]]
 name = "once_cell"

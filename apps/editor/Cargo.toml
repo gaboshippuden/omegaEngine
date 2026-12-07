@@ -13,6 +13,7 @@ workspace = true
 omega_core.workspace = true
 omega_editor.workspace = true
 omega_editor_ui.workspace = true
+omega_jobs.workspace = true
 omega_platform.workspace = true
 omega_render.workspace = true
 anyhow.workspace = true

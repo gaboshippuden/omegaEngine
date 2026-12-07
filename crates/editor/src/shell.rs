@@ -191,7 +191,7 @@ impl EditorShell {
         let mut actions = Vec::new();
         egui::Panel::top("omega_editor_top_bar")
             .resizable(false)
-            .show(ui, |ui| self.top_bar(ui, &mut actions));
+            .show(ui, |ui| self.top_bar(ui, host, &mut actions));
         egui::Panel::bottom("omega_editor_status_bar")
             .resizable(false)
             .show(ui, |ui| self.status_bar(ui, stats));
@@ -313,7 +313,7 @@ impl EditorShell {
 
     // ------------------------------------------------------------------ barra superior
 
-    fn top_bar(&mut self, ui: &mut Ui, actions: &mut Vec<ShellAction>) {
+    fn top_bar(&mut self, ui: &mut Ui, host: &mut dyn EditorHost, actions: &mut Vec<ShellAction>) {
         egui::MenuBar::new().ui(ui, |ui| {
             ui.menu_button("Archivo", |ui| {
                 if ui.button("Guardar layout").clicked() {
@@ -325,8 +325,10 @@ impl EditorShell {
                 }
             });
             ui.menu_button("Editar", |ui| {
-                ui.add_enabled(false, Button::new("Deshacer"));
-                ui.add_enabled(false, Button::new("Rehacer"));
+                if !host.edit_menu(ui) {
+                    ui.add_enabled(false, Button::new("Deshacer"));
+                    ui.add_enabled(false, Button::new("Rehacer"));
+                }
             });
             ui.menu_button("Ver", |ui| {
                 if ui.button("Restaurar layout por defecto").clicked() {
@@ -334,13 +336,15 @@ impl EditorShell {
                 }
             });
             ui.menu_button("Mundo", |ui| {
-                ui.add_enabled(false, Button::new("Cambiar semilla…"));
-                ui.add_enabled(false, Button::new("Regenerar mundo"));
+                if !host.world_menu(ui) {
+                    ui.add_enabled(false, Button::new("Cambiar semilla…"));
+                    ui.add_enabled(false, Button::new("Regenerar mundo"));
+                }
             });
             ui.menu_button("Ayuda", |ui| {
                 if ui.button("Acerca de omegaEngine").clicked() {
                     actions.push(ShellAction::Message(String::from(
-                        "omegaEngine: motor procedural de zombies (M1, cascarón del editor)",
+                        "omegaEngine: motor procedural genérico (M2, núcleo)",
                     )));
                 }
             });
@@ -417,7 +421,13 @@ impl EditorShell {
         ui.horizontal(|ui| {
             ui.label(self.message.as_str());
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                ui.label("Jobs: —");
+                ui.label(format!(
+                    "Jobs: {} / {}",
+                    stats.jobs_running, stats.jobs_queued
+                ))
+                .on_hover_text("En ejecución / en cola");
+                ui.separator();
+                ui.label(format!("Entidades: {}", stats.entities));
                 ui.separator();
                 ui.label("Mem: —");
                 ui.separator();
@@ -573,7 +583,7 @@ fn draw_leaf(ui: &mut Ui, id: AreaId, editor: EditorType, rect: Rect, pass: &mut
         content_ui.set_clip_rect(content.intersect(clip));
         if editor == EditorType::Viewport3d {
             pass.host.viewport_3d(&mut content_ui, id);
-        } else {
+        } else if !pass.host.editor_area(&mut content_ui, id, editor) {
             paint_placeholder(&content_ui, content, editor);
         }
     }

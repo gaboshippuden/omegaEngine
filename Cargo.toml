@@ -27,6 +27,7 @@ omega_reflect = { path = "crates/reflect" }
 omega_reflect_derive = { path = "crates/reflect/reflect_derive" }
 omega_ecs = { path = "crates/ecs" }
 omega_jobs = { path = "crates/jobs" }
+omega_world = { path = "crates/world" }
 omega_platform = { path = "crates/platform" }
 omega_render = { path = "crates/render" }
 omega_editor_ui = { path = "crates/editor_ui" }

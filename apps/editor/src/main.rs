@@ -3,11 +3,14 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use omega_editor::FrameStats;
+use omega_editor::area::EditorType;
 use omega_editor::layout::{self, LAYOUT_FILE_NAME};
+use omega_editor::scene::EditorScene;
 use omega_editor::shell::{EditorShell, SaveRequest};
 use omega_editor::viewport::ViewportHost;
+use omega_editor::{AreaId, EditorHost, FrameStats};
 use omega_editor_ui::{DEFAULT_THEME_PATH, EguiIntegration, Theme};
+use omega_jobs::JobSystem;
 use omega_platform::winit::event::WindowEvent;
 use omega_platform::winit::window::Window;
 use omega_platform::{App, FrameContext, FrameOutcome, WindowConfig};
@@ -22,7 +25,46 @@ struct Running {
     egui: EguiIntegration,
     host: ViewportHost,
     shell: EditorShell,
+    scene: EditorScene,
+    /// Pool de trabajo largo; `None` si no se pudo crear (el editor sigue funcionando).
+    jobs: Option<JobSystem>,
     frame_secs: f32,
+}
+
+/// Une el viewport (GPU) y la escena (ECS) bajo el contrato [`EditorHost`] del shell.
+struct Host<'a> {
+    viewport: &'a mut ViewportHost,
+    scene: &'a mut EditorScene,
+}
+
+impl EditorHost for Host<'_> {
+    fn viewport_3d(&mut self, ui: &mut omega_editor_ui::egui::Ui, area: AreaId) {
+        self.viewport.viewport_3d(ui, area);
+    }
+
+    fn editor_area(
+        &mut self,
+        ui: &mut omega_editor_ui::egui::Ui,
+        _area: AreaId,
+        editor: EditorType,
+    ) -> bool {
+        match editor {
+            EditorType::Outliner => self.scene.outliner_ui(ui),
+            EditorType::Properties => self.scene.properties_ui(ui),
+            _ => return false,
+        }
+        true
+    }
+
+    fn edit_menu(&mut self, ui: &mut omega_editor_ui::egui::Ui) -> bool {
+        self.scene.edit_menu(ui);
+        true
+    }
+
+    fn world_menu(&mut self, ui: &mut omega_editor_ui::egui::Ui) -> bool {
+        self.scene.world_menu(ui);
+        true
+    }
 }
 
 struct EditorApp {
@@ -69,11 +111,20 @@ impl App for EditorApp {
             tracing::warn!(warning = %w, "layout");
             shell.set_message(w);
         }
+        let jobs = match JobSystem::new(0) {
+            Ok(j) => Some(j),
+            Err(e) => {
+                tracing::error!(error = %e, "no se pudo crear el job system");
+                None
+            }
+        };
         self.running = Some(Running {
             gpu,
             egui,
             host,
             shell,
+            scene: EditorScene::new(),
+            jobs,
             frame_secs: 1.0 / 60.0,
         });
         Ok(())
@@ -109,6 +160,9 @@ impl App for EditorApp {
             },
             frame_ms: r.frame_secs * 1000.0,
             seed: 0,
+            entities: r.scene.entity_count(),
+            jobs_queued: r.jobs.as_ref().map_or(0, JobSystem::queued),
+            jobs_running: r.jobs.as_ref().map_or(0, JobSystem::running),
         };
 
         let Running {
@@ -116,9 +170,20 @@ impl App for EditorApp {
             egui,
             host,
             shell,
+            scene,
             ..
         } = r;
-        let output = egui.run(ctx.window, |ui_ctx| shell.ui(ui_ctx, host, &stats));
+        let output = egui.run(ctx.window, |ui_ctx| {
+            scene.handle_shortcuts(ui_ctx);
+            let mut editor_host = Host {
+                viewport: host,
+                scene,
+            };
+            shell.ui(ui_ctx, &mut editor_host, &stats);
+        });
+        if let Some(msg) = scene.take_message() {
+            shell.set_message(msg);
+        }
 
         if let Some(mut frame) = gpu.begin_frame()? {
             host.render(gpu, &mut frame.encoder, egui);

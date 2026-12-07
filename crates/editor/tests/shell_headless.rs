@@ -34,6 +34,9 @@ const STATS: FrameStats = FrameStats {
     fps: 60.0,
     frame_ms: 16.6,
     seed: 1234,
+    entities: 0,
+    jobs_queued: 0,
+    jobs_running: 0,
 };
 
 fn frame_ui(ctx: &egui::Context, shell: &mut EditorShell, host: &mut DummyHost) {

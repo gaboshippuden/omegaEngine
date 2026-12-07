@@ -10,3 +10,5 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+omega_core.workspace = true
+omega_reflect.workspace = true
