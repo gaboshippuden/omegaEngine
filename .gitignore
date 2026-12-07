@@ -12,5 +12,6 @@
 .claude/settings.local.json
 
 # Editor runtime
+editor_layout.ron
 editor_layout.ron.bak
 /saves/

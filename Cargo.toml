@@ -25,6 +25,8 @@ pedantic = { level = "warn", priority = -1 }
 omega_core = { path = "crates/core" }
 omega_platform = { path = "crates/platform" }
 omega_render = { path = "crates/render" }
+omega_editor_ui = { path = "crates/editor_ui" }
+omega_editor = { path = "crates/editor" }
 
 # --- Externos aprobados ---
 # wgpu/winit fijados a lo que soporta egui-wgpu 0.38 (wgpu ^30, winit ^0.30).
@@ -36,6 +38,11 @@ anyhow = "1"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 puffin = "0.20"
+egui = "0.38"
+egui-wgpu = "0.38"
+egui-winit = "0.38"
+serde = { version = "1", features = ["derive"] }
+ron = "0.12"
 
 [profile.dev]
 opt-level = 1

@@ -10,3 +10,11 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+omega_core.workspace = true
+omega_render.workspace = true
+egui.workspace = true
+egui-wgpu.workspace = true
+serde.workspace = true
+ron.workspace = true
+thiserror.workspace = true
+tracing.workspace = true

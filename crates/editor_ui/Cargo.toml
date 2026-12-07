@@ -1,6 +1,6 @@
 [package]
 name = "omega_editor_ui"
-description = "Capa sobre egui: tema, widgets y docking del editor."
+description = "Capa sobre egui: integración winit/wgpu, tema y widgets del editor."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -10,3 +10,12 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+omega_core.workspace = true
+omega_render.workspace = true
+egui.workspace = true
+egui-wgpu.workspace = true
+egui-winit.workspace = true
+serde.workspace = true
+ron.workspace = true
+thiserror.workspace = true
+tracing.workspace = true

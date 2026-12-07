@@ -1,1 +1,1 @@
-//! Capa sobre egui: tema, widgets y docking del editor.
+//! Capa sobre egui: integración winit/wgpu, tema y widgets del editor.

@@ -1,1 +1,16 @@
 //! Editor estilo Blender: workspaces, áreas, herramientas, undo y play-in-editor.
+//!
+//! Propiedad de módulos en M1 (para trabajo en paralelo):
+//! - `area`, `workspace`, `layout`, `shell`: árbol de áreas, workspaces, persistencia RON, barras.
+//! - `viewport`: cámara orbit/fly y render offscreen del Viewport 3D (implementa [`EditorHost`]).
+//! - `host`: contrato compartido entre ambos; cambiarlo requiere acuerdo.
+
+pub mod area;
+pub mod layout;
+pub mod shell;
+pub mod viewport;
+pub mod workspace;
+
+mod host;
+
+pub use host::{AreaId, EditorHost, FrameStats};
