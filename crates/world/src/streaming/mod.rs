@@ -172,6 +172,9 @@ struct LoadedChunk {
     mesh: Option<Arc<TerrainMesh>>,
     /// Llamadas consecutivas a `update` fuera del conjunto deseado.
     unwanted_frames: u32,
+    /// Invalidado (p. ej. por una edición): se reconstruye conservando la malla actual
+    /// hasta que llegue la nueva.
+    stale: bool,
 }
 
 struct InFlight {
@@ -339,6 +342,38 @@ impl Streamer {
         }
     }
 
+    /// Cambia el pipeline sin descargar nada (p. ej. tras una edición, junto con
+    /// [`Streamer::invalidate`] de la zona afectada). Los jobs en vuelo siguen con el
+    /// pipeline anterior.
+    pub fn replace_pipeline(&mut self, pipeline: Arc<dyn ChunkPipeline>) {
+        self.pipeline = pipeline;
+    }
+
+    /// Marca para reconstruir los chunks cuyas muestras tocan la caja `[min, max]` (metros
+    /// absolutos), en todos los LOD. Los cargados conservan su malla hasta que llega la
+    /// nueva (sin parpadeo); los que estaban en construcción se cancelan y se relanzan.
+    pub fn invalidate(&mut self, min: DVec3, max: DVec3) {
+        omega_core::profile_function!();
+        let hit = |key: &ChunkKey| {
+            let (lo, hi) = chunk_sample_bounds(*key);
+            lo.cmple(max).all() && min.cmple(hi).all()
+        };
+        for (key, chunk) in &mut self.loaded {
+            if hit(key) {
+                chunk.stale = true;
+            }
+        }
+        self.in_flight.retain(|key, job| {
+            let keep = !hit(key);
+            if !keep {
+                job.handle.cancel();
+            }
+            keep
+        });
+        self.ready.retain(|key, _| !hit(key));
+        self.failed.retain(|key, _| !hit(key));
+    }
+
     /// Cambia el pipeline (implica [`Streamer::clear`]).
     pub fn set_pipeline(&mut self, pipeline: Arc<dyn ChunkPipeline>) {
         self.clear();
@@ -475,6 +510,7 @@ impl Streamer {
                 transitions: ready.transitions,
                 mesh: ready.mesh,
                 unwanted_frames: 0,
+                stale: false,
             },
         );
     }
@@ -522,7 +558,7 @@ impl Streamer {
             let up_to_date = self
                 .loaded
                 .get(key)
-                .is_some_and(|c| c.transitions == *transitions);
+                .is_some_and(|c| c.transitions == *transitions && !c.stale);
             if up_to_date
                 || self.in_flight.contains_key(key)
                 || self.ready.contains_key(key)
@@ -562,6 +598,18 @@ impl Streamer {
         self.queued = pending.len() - spawned;
         self.scored = pending;
     }
+}
+
+/// Caja (m) que cubren las muestras de un chunk, con un voxel extra de margen a cada lado
+/// (borde de normales y suavizado).
+fn chunk_sample_bounds(key: ChunkKey) -> (DVec3, DVec3) {
+    let step = key.voxel_size();
+    let origin = key.origin_f64();
+    let margin = DVec3::splat(2.0 * step);
+    (
+        origin - margin,
+        origin + DVec3::splat(key.extent()) + margin,
+    )
 }
 
 /// Ordena por puntuación y, a igualdad, por clave (determinista).

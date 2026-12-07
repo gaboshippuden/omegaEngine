@@ -498,3 +498,67 @@ fn stages_are_ordered() {
     assert_eq!(seen, Stage::ALL.to_vec());
     assert!(Stage::Mesh.in_build() && !Stage::Collision.in_build());
 }
+
+#[test]
+fn invalidate_rebuilds_affected_chunks_without_unloading() {
+    let fake = Fake::open();
+    let mut s = streamer(&fake, 2, StreamParams::default());
+    let a = key(0, 0, 0, 0);
+    let b = key(0, 5, 0, 0);
+    let wanted = none(&[a, b]);
+    pump(&mut s, &wanted, DVec3::ZERO, |s, _| {
+        s.stats().loaded == 2 && s.is_idle()
+    });
+    let calls_before = fake.calls().len();
+
+    // Edición dentro de `a`: solo `a` se reconstruye y nunca se descarga mientras tanto.
+    fake.set_open(false);
+    s.invalidate(DVec3::splat(4.0), DVec3::splat(6.0));
+    for _ in 0..5 {
+        s.update(&wanted, DVec3::ZERO, DVec3::X);
+        let events = s.drain_events();
+        assert!(
+            events
+                .iter()
+                .all(|e| !matches!(e, StreamEvent::Unloaded(_)))
+        );
+        assert!(
+            s.mesh(a).is_some(),
+            "la malla vieja sigue hasta tener la nueva"
+        );
+    }
+    fake.set_open(true);
+    let frames = pump(&mut s, &wanted, DVec3::ZERO, |s, _| s.is_idle());
+    let reloaded: Vec<ChunkKey> = frames
+        .iter()
+        .flatten()
+        .filter_map(|e| match e {
+            StreamEvent::Loaded(k, _) => Some(*k),
+            StreamEvent::Unloaded(_) => None,
+        })
+        .collect();
+    assert_eq!(reloaded, vec![a]);
+    let rebuilt: Vec<ChunkKey> = fake.calls()[calls_before..].iter().map(|c| c.0).collect();
+    assert!(rebuilt.iter().all(|k| *k == a), "{rebuilt:?}");
+    assert_eq!(s.stats().loaded, 2);
+}
+
+#[test]
+fn replace_pipeline_keeps_loaded_chunks() {
+    let fake = Fake::open();
+    let mut s = streamer(&fake, 1, StreamParams::default());
+    let a = key(0, 0, 0, 0);
+    let wanted = none(&[a]);
+    pump(&mut s, &wanted, DVec3::ZERO, |s, _| {
+        s.stats().loaded == 1 && s.is_idle()
+    });
+    let other = Fake::open();
+    s.replace_pipeline(Arc::clone(&other) as Arc<dyn ChunkPipeline>);
+    s.update(&wanted, DVec3::ZERO, DVec3::X);
+    assert_eq!(s.drain_events().len(), 0);
+    assert!(s.mesh(a).is_some());
+    assert!(
+        other.calls().is_empty(),
+        "sin invalidar no se reconstruye nada"
+    );
+}
