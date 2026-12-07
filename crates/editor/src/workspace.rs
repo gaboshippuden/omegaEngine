@@ -339,9 +339,23 @@ impl Workspaces {
     /// # Errors
     /// [`WorkspaceError::Empty`] o el error del árbol.
     pub fn split_area(&mut self, area: AreaId, axis: SplitAxis) -> Result<AreaId, WorkspaceError> {
+        self.split_area_at(area, axis, 0.5)
+    }
+
+    /// Divide un área del workspace activo; `ratio` es la fracción que conserva el área
+    /// original (izquierda/arriba).
+    ///
+    /// # Errors
+    /// [`WorkspaceError::Empty`] o el error del árbol.
+    pub fn split_area_at(
+        &mut self,
+        area: AreaId,
+        axis: SplitAxis,
+        ratio: f32,
+    ) -> Result<AreaId, WorkspaceError> {
         let (ws, ids) = self.active_with_ids().ok_or(WorkspaceError::Empty)?;
         ws.root
-            .split(area, axis, 0.5, ids)
+            .split(area, axis, ratio, ids)
             .map_err(|source| WorkspaceError::Area {
                 name: ws.name.clone(),
                 source,
