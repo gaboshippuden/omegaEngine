@@ -10,6 +10,7 @@ pub mod inspector;
 pub mod layout;
 pub mod map2d;
 pub mod scene;
+pub mod seeds;
 pub mod shell;
 pub mod undo;
 pub mod viewport;
