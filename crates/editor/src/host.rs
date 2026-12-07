@@ -33,6 +33,11 @@ pub trait EditorHost {
         false
     }
 
+    /// Entradas propias al principio del menú Archivo (p. ej. mundos). `false` = ninguna.
+    fn file_menu(&mut self, _ui: &mut egui::Ui) -> bool {
+        false
+    }
+
     /// Contenido del menú Editar. `false` = el shell pinta entradas deshabilitadas.
     fn edit_menu(&mut self, _ui: &mut egui::Ui) -> bool {
         false

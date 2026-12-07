@@ -57,6 +57,10 @@ quote = "1"
 proc-macro2 = "1"
 # M3 (lista aprobada §4)
 xxhash-rust = { version = "0.8", features = ["xxh3"] }
+# M4 (lista aprobada §4)
+bincode = { version = "=2.0.1", default-features = false, features = ["serde", "std"] }
+lz4_flex = "0.14"
+rfd = "0.18"
 
 [profile.dev]
 opt-level = 1

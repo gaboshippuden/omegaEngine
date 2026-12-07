@@ -316,6 +316,9 @@ impl EditorShell {
     fn top_bar(&mut self, ui: &mut Ui, host: &mut dyn EditorHost, actions: &mut Vec<ShellAction>) {
         egui::MenuBar::new().ui(ui, |ui| {
             ui.menu_button("Archivo", |ui| {
+                if host.file_menu(ui) {
+                    ui.separator();
+                }
                 if ui.button("Guardar layout").clicked() {
                     actions.push(ShellAction::SaveLayout);
                 }

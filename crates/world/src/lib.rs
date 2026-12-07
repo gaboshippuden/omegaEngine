@@ -4,6 +4,7 @@
 //! - [`streaming`]: carga/descarga de chunks de terreno con jobs, prioridad, presupuesto,
 //!   histéresis y transiciones de LOD sin huecos.
 
+pub mod save;
 pub mod streaming;
 mod transform;
 

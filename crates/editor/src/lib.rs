@@ -19,6 +19,7 @@ pub mod terrain_view;
 pub mod undo;
 pub mod viewport;
 pub mod workspace;
+pub mod world_file;
 pub mod worldgen;
 pub mod worldgen_ui;
 

@@ -15,6 +15,7 @@ use omega_editor::seeds::SeedBrowser;
 use omega_editor::shell::{EditorShell, SaveRequest};
 use omega_editor::terrain_view::{TerrainView, place_camera_above};
 use omega_editor::viewport::{ViewportCamera, ViewportHost};
+use omega_editor::world_file;
 use omega_editor::worldgen::WorldGenState;
 use omega_editor::worldgen_ui::WorldGenEditor;
 use omega_editor::{AreaId, EditorHost, FrameStats};
@@ -51,12 +52,25 @@ struct WorldTools {
     history: EditorHistory,
     /// Trazo de esculpido terminado en este frame (va al historial tras la UI).
     stroke: Option<StrokeDone>,
+    /// Acción de archivo pedida desde el menú o un atajo (se ejecuta tras la UI).
+    file_request: Option<FileRequest>,
+    /// Archivo del mundo abierto (para "Guardar").
+    world_path: Option<PathBuf>,
     maps: BTreeMap<AreaId, Map2d>,
     seeds: BTreeMap<AreaId, SeedBrowser>,
     /// Semilla vista en el último frame (al cambiar se recoloca la cámara sobre el suelo).
     last_seed: Option<u64>,
     /// Destino pedido desde un mapa (se aplica a las cámaras tras el pase de UI).
     jump: Option<DVec3>,
+}
+
+/// Acciones del menú Archivo sobre mundos.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FileRequest {
+    New,
+    Open,
+    Save,
+    SaveAs,
 }
 
 /// Une viewport (GPU), escena (ECS) y generación de mundo bajo el contrato
@@ -125,6 +139,25 @@ impl EditorHost for Host<'_> {
         true
     }
 
+    fn file_menu(&mut self, ui: &mut omega_editor_ui::egui::Ui) -> bool {
+        use omega_editor_ui::egui::Button;
+        let enabled = self.worldgen.is_some();
+        for (label, shortcut, request) in [
+            ("Nuevo mundo", "", FileRequest::New),
+            ("Abrir mundo…", "Ctrl+O", FileRequest::Open),
+            ("Guardar mundo", "Ctrl+S", FileRequest::Save),
+            ("Guardar mundo como…", "Ctrl+Shift+S", FileRequest::SaveAs),
+        ] {
+            if ui
+                .add_enabled(enabled, Button::new(label).shortcut_text(shortcut))
+                .clicked()
+            {
+                self.tools.file_request = Some(request);
+            }
+        }
+        true
+    }
+
     fn edit_menu(&mut self, ui: &mut omega_editor_ui::egui::Ui) -> bool {
         self.tools
             .history
@@ -137,6 +170,92 @@ impl EditorHost for Host<'_> {
     fn world_menu(&mut self, ui: &mut omega_editor_ui::egui::Ui) -> bool {
         self.scene.world_menu(ui);
         true
+    }
+}
+
+/// Ctrl+S / Ctrl+Shift+S / Ctrl+O (salvo si un campo de texto tiene el foco).
+fn file_shortcut(ctx: &omega_editor_ui::egui::Context) -> Option<FileRequest> {
+    use omega_editor_ui::egui::{Key, KeyboardShortcut, Modifiers};
+    if ctx.egui_wants_keyboard_input() {
+        return None;
+    }
+    let save_as = KeyboardShortcut::new(Modifiers::COMMAND | Modifiers::SHIFT, Key::S);
+    let save = KeyboardShortcut::new(Modifiers::COMMAND, Key::S);
+    let open = KeyboardShortcut::new(Modifiers::COMMAND, Key::O);
+    ctx.input_mut(|i| {
+        if i.consume_shortcut(&save_as) {
+            Some(FileRequest::SaveAs)
+        } else if i.consume_shortcut(&save) {
+            Some(FileRequest::Save)
+        } else if i.consume_shortcut(&open) {
+            Some(FileRequest::Open)
+        } else {
+            None
+        }
+    })
+}
+
+/// Ejecuta una acción de archivo (los diálogos son modales). Devuelve el mensaje de estado.
+fn run_file_request(
+    request: FileRequest,
+    worldgen: &mut WorldGenState,
+    tools: &mut WorldTools,
+) -> Option<String> {
+    use omega_world::save::{SAVE_EXTENSION, load_from, save_to};
+    let dialog = || {
+        rfd::FileDialog::new()
+            .add_filter("Mundo de omegaEngine", &[SAVE_EXTENSION])
+            .set_file_name(format!("mundo.{SAVE_EXTENSION}"))
+    };
+    match request {
+        FileRequest::New => match world_file::new_world(worldgen) {
+            Ok(()) => {
+                tools.world_path = None;
+                tools.history.clear_terrain();
+                Some("Mundo nuevo".into())
+            }
+            Err(e) => Some(format!("No se pudo crear el mundo: {e}")),
+        },
+        FileRequest::Open => {
+            let path = dialog().pick_file()?;
+            let result = load_from(&path)
+                .map_err(|e| e.to_string())
+                .and_then(|save| world_file::apply_save(worldgen, save));
+            match result {
+                Ok(()) => {
+                    tools.history.clear_terrain();
+                    let msg = format!("Abierto {}", path.display());
+                    tools.world_path = Some(path);
+                    Some(msg)
+                }
+                Err(e) => Some(format!("No se pudo abrir {}: {e}", path.display())),
+            }
+        }
+        FileRequest::Save | FileRequest::SaveAs => {
+            let path = if let (Some(p), FileRequest::Save) = (&tools.world_path, request) {
+                p.clone()
+            } else {
+                let mut p = dialog().save_file()?;
+                if p.extension().is_none() {
+                    p.set_extension(SAVE_EXTENSION);
+                }
+                p
+            };
+            let result = world_file::to_save(worldgen)
+                .and_then(|save| save_to(&path, &save).map_err(|e| e.to_string()));
+            match result {
+                Ok(()) => {
+                    let msg = format!(
+                        "Guardado {} ({} ediciones)",
+                        path.display(),
+                        worldgen.edits().len()
+                    );
+                    tools.world_path = Some(path);
+                    Some(msg)
+                }
+                Err(e) => Some(format!("No se pudo guardar {}: {e}", path.display())),
+            }
+        }
     }
 }
 
@@ -269,6 +388,9 @@ impl App for EditorApp {
             tools
                 .history
                 .handle_shortcuts(ui_ctx, scene, worldgen.as_mut());
+            if let Some(request) = file_shortcut(ui_ctx) {
+                tools.file_request = Some(request);
+            }
             scene.handle_shortcuts(ui_ctx);
             let mut editor_host = Host {
                 viewport: host,
@@ -279,6 +401,11 @@ impl App for EditorApp {
             };
             shell.ui(ui_ctx, &mut editor_host, &stats);
         });
+        if let (Some(request), Some(worldgen)) = (tools.file_request.take(), worldgen.as_mut())
+            && let Some(msg) = run_file_request(request, worldgen, tools)
+        {
+            shell.set_message(msg);
+        }
         if let Some(stroke) = tools.stroke.take() {
             tools.history.push_terrain(stroke, scene);
         }
