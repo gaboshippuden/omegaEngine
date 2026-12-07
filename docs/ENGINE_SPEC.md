@@ -1,17 +1,24 @@
-# Instrucciones para Claude Code: motor procedural de zombies en Rust (desde cero)
+# Instrucciones para Claude Code: motor procedural en Rust (desde cero)
 
 Especificación de trabajo para Claude Code. Diciembre 2026.
 
 ## 1. Visión
 
-Un motor propio en Rust para un juego de supervivencia de zombies en mundos procedurales enormes, inspirado en la arquitectura de No Man's Sky:
+Un motor procedural propio y **genérico** en Rust para mundos procedurales enormes, inspirado en la arquitectura de No Man's Sky. Se usará en varios proyectos; el primero es un juego de supervivencia de zombies, que sirve de proyecto de referencia para validar el motor:
 
 - **Mundo determinista:** todo sale de una semilla `u64`. El mismo seed produce el mismo mundo en cualquier máquina.
 - **Semilla + deltas:** nunca se guarda el mundo generado, solo lo que el jugador cambia.
 - **Streaming continuo:** generar, mallar, poblar y simular alrededor del jugador sin pantallas de carga.
 - **Terreno volumétrico** (campos de densidad) con cuevas, overhangs y excavación.
-- **Hordas masivas:** cientos de zombies activos con simulación por niveles de detalle; miles en estado abstracto.
+- **Multitudes masivas:** cientos de agentes activos con simulación por niveles de detalle; miles en estado abstracto (primer uso: hordas de zombies).
 - **Editor integrado** con interfaz estilo Blender: workspaces en tabs, áreas divisibles y editores intercambiables.
+
+### 1.1 Alcance: motor genérico (decisión del 2026-12-07)
+
+- El motor **no** es un motor de zombies. Los crates del motor (`core` … `editor`) no contienen lógica, nombres ni contenido específicos de un juego.
+- Lo específico del juego de zombies (zombies, hordas como concepto de juego, loot, inventario, combate concretos) vive en el proyecto del juego (`crates/game` + `apps/game` por ahora; más adelante, fuera del repositorio del motor).
+- Cuando la spec habla de zombies/hordas en un sistema del motor (IA, render, guardado, editor), se implementa la **capacidad genérica** (agentes, multitudes, LOD de simulación, grupos abstractos) y el juego la especializa.
+- Los hitos M6–M8 se validan con el juego de referencia, pero el código del motor resultante debe servir a otros proyectos.
 
 ## 2. Qué significa "desde cero"
 
@@ -77,13 +84,13 @@ Workspace de Cargo:
   terrain/      chunks, octree LOD, Transvoxel, ediciones
   world/        streaming, sectores, origen flotante, prioridades
   physics/      colisión, controlador de personaje, raycasts
-  ai/           flow fields, director, LOD de simulación, hordas
+  ai/           flow fields, director, LOD de simulación, multitudes/grupos abstractos
   anim/         esqueletos, blending, VAT
   audio/        mezclador, espacialización
   save/         semilla + deltas, versionado
   editor_ui/    capa sobre egui: tema, widgets, docking
   editor/       workspaces, áreas, herramientas, undo, PIE
-  game/         lógica del juego de zombies
+  game/         proyecto de referencia: lógica del juego de zombies (no es parte del motor)
 /apps
   editor/       binario del editor
   game/         binario del juego (sin editor)
@@ -157,7 +164,7 @@ Regla de dependencias entre crates: `core` no depende de nada; `game` y `editor`
 - Propia y limitada: controlador de personaje con cápsula contra la malla de terreno, raycasts, colisión zombi–zombi por grid espacial (separación, no rigidbody).
 - Nada de simulación de rigidbodies generales en la primera versión.
 
-### 7.9 IA y hordas
+### 7.9 IA y multitudes (primer uso: hordas)
 
 - **LOD de simulación** en 3 niveles:
   - **Cerca (< 60 m):** agente completo, percepción (vista y oído), máquina de estados, animación esquelética.
@@ -273,7 +280,7 @@ Cada hito tiene criterios de aceptación. Claude Code no empieza el siguiente ha
 - Controlador de personaje, cámara en primera/tercera persona, input con gamepad, play-in-editor.
 - Aceptación: caminar y saltar sobre terreno generado y editado dentro del editor.
 
-**M6 — Zombies**
+**M6 — Agentes y multitudes (validado con zombies)**
 - Un zombi completo (percepción, estados, animación) -> flow fields -> LOD de simulación -> VAT e instancing -> hordas abstractas -> director.
 - Workspace Horde/AI con overlays.
 - Aceptación: 500 zombies activos a 60 fps en el hardware objetivo; hordas lejanas persisten al guardar.

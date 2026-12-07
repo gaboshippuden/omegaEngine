@@ -1,6 +1,6 @@
 # omegaEngine
 
-Motor procedural de zombies en Rust, desde cero. La especificación completa y vinculante está en
+Motor procedural **genérico** en Rust, desde cero, para varios proyectos (el primero, un juego de zombies, es solo el proyecto de referencia; ver spec §1.1). La especificación completa y vinculante está en
 [docs/ENGINE_SPEC.md](docs/ENGINE_SPEC.md): **léela entera al empezar cada sesión**.
 
 ## Estado
