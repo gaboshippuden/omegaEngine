@@ -1,1 +1,322 @@
-//! Pendiente (M1).
+//! Viewport 3D: cámara orbit/fly por área y render offscreen del grid, mostrado en egui.
+//!
+//! Flujo por frame:
+//! 1. Durante el pase de egui el shell llama a [`EditorHost::viewport_3d`] por cada área de
+//!    tipo viewport: reserva el rectángulo, guarda el tamaño deseado en píxeles, procesa el
+//!    input de cámara y pinta la textura del área.
+//! 2. Después del pase de egui y antes de pintarlo, la app llama a [`ViewportHost::render`],
+//!    que crea/redimensiona los targets y dibuja el grid en cada uno.
+//!
+//! Controles (estilo Blender): rueda = zoom, MMB = orbitar, Shift+MMB = desplazar,
+//! RMB mantenido = fly (ratón para mirar, WASD mover, Q/E bajar/subir, Shift rápido,
+//! rueda cambia la velocidad).
+
+pub mod camera;
+pub mod grid;
+
+use std::collections::BTreeMap;
+
+use egui::{Color32, PointerButton, Rect, Sense, pos2};
+use omega_core::math::Vec3;
+use omega_editor_ui::EguiIntegration;
+use omega_render::{Gpu, RenderTarget, wgpu};
+
+use crate::{AreaId, EditorHost};
+pub use camera::ViewportCamera;
+use grid::{GridBindings, GridPipeline};
+
+/// Radianes por punto de arrastre al orbitar o mirar.
+const ROTATE_SPEED: f32 = 0.008;
+/// Zoom por punto de rueda (factor exponencial).
+const ZOOM_SPEED: f32 = 0.0025;
+/// Velocidad de fly por defecto en m/s y límites.
+const FLY_SPEED: f32 = 8.0;
+const FLY_SPEED_RANGE: (f32, f32) = (0.25, 500.0);
+const FLY_BOOST: f32 = 4.0;
+/// Paso máximo de tiempo para el movimiento fly (evita saltos tras un frame largo).
+const MAX_DT: f32 = 0.1;
+
+/// Estado de un viewport (una área).
+struct Viewport {
+    camera: ViewportCamera,
+    fly_speed: f32,
+    /// Tamaño deseado en píxeles físicos, según el último `viewport_3d`.
+    desired_size: (u32, u32),
+    /// Se pintó en el frame actual (si no, se liberan sus recursos de GPU).
+    seen: bool,
+    gpu: Option<ViewportGpu>,
+}
+
+/// Recursos de GPU de un viewport.
+struct ViewportGpu {
+    target: RenderTarget,
+    texture: egui::TextureId,
+    bindings: GridBindings,
+}
+
+impl Viewport {
+    fn new() -> Self {
+        Self {
+            camera: ViewportCamera::default(),
+            fly_speed: FLY_SPEED,
+            desired_size: (0, 0),
+            seen: false,
+            gpu: None,
+        }
+    }
+}
+
+/// Implementa [`EditorHost`]: viewports 3D con render offscreen por área.
+pub struct ViewportHost {
+    viewports: BTreeMap<AreaId, Viewport>,
+    grid: Option<GridPipeline>,
+    /// Fondo en sRGB 8 bits (el target guarda valores gamma).
+    background: [u8; 3],
+}
+
+impl Default for ViewportHost {
+    fn default() -> Self {
+        Self::new([57, 57, 57])
+    }
+}
+
+impl ViewportHost {
+    /// Crea el host con color de fondo `background` (sRGB, p. ej. `Theme::viewport_bg`).
+    #[must_use]
+    pub fn new(background: [u8; 3]) -> Self {
+        Self {
+            viewports: BTreeMap::new(),
+            grid: None,
+            background,
+        }
+    }
+
+    /// Cambia el color de fondo (sRGB).
+    pub fn set_background(&mut self, background: [u8; 3]) {
+        self.background = background;
+    }
+
+    /// Cámara de un área, si ya se pintó alguna vez.
+    #[must_use]
+    pub fn camera(&self, area: AreaId) -> Option<&ViewportCamera> {
+        self.viewports.get(&area).map(|v| &v.camera)
+    }
+
+    /// Cámara mutable de un área (la crea con valores por defecto si no existe).
+    pub fn camera_mut(&mut self, area: AreaId) -> &mut ViewportCamera {
+        &mut self
+            .viewports
+            .entry(area)
+            .or_insert_with(Viewport::new)
+            .camera
+    }
+
+    /// Dibuja los viewports pintados en este frame. Llamar tras el pase de egui
+    /// ([`EguiIntegration::run`]) y antes de [`EguiIntegration::paint`], con el encoder del frame.
+    ///
+    /// Crea o redimensiona los targets al tamaño pedido y actualiza sus texturas en egui.
+    /// Los viewports que no se pintaron este frame liberan su GPU (conservan la cámara).
+    pub fn render(
+        &mut self,
+        gpu: &Gpu,
+        encoder: &mut wgpu::CommandEncoder,
+        egui: &mut EguiIntegration,
+    ) {
+        omega_core::profile_function!();
+        let grid = self
+            .grid
+            .get_or_insert_with(|| GridPipeline::new(gpu.device()));
+        let background = gamma_color(self.background);
+        for (area, viewport) in &mut self.viewports {
+            let seen = std::mem::take(&mut viewport.seen);
+            let (width, height) = viewport.desired_size;
+            if !seen || width == 0 || height == 0 {
+                if let Some(old) = viewport.gpu.take() {
+                    egui.free_texture(old.texture);
+                }
+                continue;
+            }
+            let resources = match &mut viewport.gpu {
+                Some(res) => {
+                    if res.target.resize(gpu.device(), width, height) {
+                        egui.update_native_texture(
+                            gpu,
+                            res.target.color_view(),
+                            wgpu::FilterMode::Linear,
+                            res.texture,
+                        );
+                    }
+                    res
+                }
+                slot @ None => {
+                    let label = format!("viewport_{}", area.0);
+                    let target = RenderTarget::new(gpu.device(), &label, width, height);
+                    let texture = egui.register_native_texture(
+                        gpu,
+                        target.color_view(),
+                        wgpu::FilterMode::Linear,
+                    );
+                    let bindings = grid.create_bindings(gpu.device());
+                    slot.insert(ViewportGpu {
+                        target,
+                        texture,
+                        bindings,
+                    })
+                }
+            };
+            grid.draw(
+                gpu.queue(),
+                encoder,
+                &resources.bindings,
+                &resources.target,
+                &viewport.camera,
+                background,
+            );
+        }
+    }
+}
+
+impl EditorHost for ViewportHost {
+    fn viewport_3d(&mut self, ui: &mut egui::Ui, area: AreaId) {
+        omega_core::profile_function!();
+        let (rect, response) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
+        let viewport = self.viewports.entry(area).or_insert_with(Viewport::new);
+        let pixels_per_point = ui.ctx().pixels_per_point();
+        viewport.desired_size = (
+            to_pixels(rect.width() * pixels_per_point),
+            to_pixels(rect.height() * pixels_per_point),
+        );
+        viewport.seen = true;
+
+        handle_camera_input(ui, &response, viewport, rect.height() * pixels_per_point);
+
+        let painter = ui.painter_at(rect);
+        if let Some(res) = &viewport.gpu {
+            let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+            painter.image(res.texture, rect, uv, Color32::WHITE);
+        } else {
+            let [r, g, b] = self.background;
+            painter.rect_filled(rect, 0.0, Color32::from_rgb(r, g, b));
+        }
+    }
+}
+
+/// Orbit/pan/zoom con MMB y rueda; fly con RMB mantenido.
+fn handle_camera_input(
+    ui: &egui::Ui,
+    response: &egui::Response,
+    viewport: &mut Viewport,
+    height_px: f32,
+) {
+    let (pointer_delta, scroll, shift, secondary_down, dt) = ui.input(|i| {
+        (
+            i.pointer.delta(),
+            i.smooth_scroll_delta.y,
+            i.modifiers.shift,
+            i.pointer.secondary_down(),
+            i.stable_dt.min(MAX_DT),
+        )
+    });
+    let camera = &mut viewport.camera;
+    let flying = response.is_pointer_button_down_on() && secondary_down;
+
+    if flying {
+        camera.look(
+            -pointer_delta.x * ROTATE_SPEED,
+            pointer_delta.y * ROTATE_SPEED,
+        );
+        if response.hovered() && scroll != 0.0 {
+            viewport.fly_speed = (viewport.fly_speed * (scroll * ZOOM_SPEED * 2.0).exp())
+                .clamp(FLY_SPEED_RANGE.0, FLY_SPEED_RANGE.1);
+        }
+        let axis = |pos: egui::Key, neg: egui::Key| {
+            ui.input(|i| {
+                f32::from(u8::from(i.key_down(pos))) - f32::from(u8::from(i.key_down(neg)))
+            })
+        };
+        let local = Vec3::new(
+            axis(egui::Key::D, egui::Key::A),
+            axis(egui::Key::E, egui::Key::Q),
+            axis(egui::Key::W, egui::Key::S),
+        );
+        if local != Vec3::ZERO {
+            let speed = viewport.fly_speed * if shift { FLY_BOOST } else { 1.0 };
+            camera.fly(local.normalize() * speed * dt);
+        }
+        ui.ctx().request_repaint();
+        return;
+    }
+
+    if response.dragged_by(PointerButton::Middle) {
+        let delta = response.drag_delta();
+        if shift {
+            let ppp = ui.ctx().pixels_per_point();
+            camera.pan(delta.x * ppp, delta.y * ppp, height_px);
+        } else {
+            camera.orbit(-delta.x * ROTATE_SPEED, delta.y * ROTATE_SPEED);
+        }
+    }
+    if response.hovered() && scroll != 0.0 {
+        camera.zoom((-scroll * ZOOM_SPEED).exp());
+    }
+}
+
+/// Puntos físicos redondeados a píxeles (0 si negativo o no finito).
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+fn to_pixels(value: f32) -> u32 {
+    if value.is_finite() && value > 0.0 {
+        value.round().min(16_384.0) as u32
+    } else {
+        0
+    }
+}
+
+/// sRGB 8 bits a `wgpu::Color` sin convertir a lineal (el target guarda gamma).
+fn gamma_color([r, g, b]: [u8; 3]) -> wgpu::Color {
+    wgpu::Color {
+        r: f64::from(r) / 255.0,
+        g: f64::from(g) / 255.0,
+        b: f64::from(b) / 255.0,
+        a: 1.0,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn to_pixels_handles_edge_cases() {
+        assert_eq!(to_pixels(-3.0), 0);
+        assert_eq!(to_pixels(f32::NAN), 0);
+        assert_eq!(to_pixels(799.6), 800);
+        assert_eq!(to_pixels(1e9), 16_384);
+    }
+
+    #[test]
+    fn viewport_3d_records_size_and_keeps_camera_per_area() {
+        let ctx = egui::Context::default();
+        let mut host = ViewportHost::default();
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(
+                pos2(0.0, 0.0),
+                egui::vec2(640.0, 480.0),
+            )),
+            ..Default::default()
+        };
+        ctx.run_ui(input, |ui| {
+            host.viewport_3d(ui, AreaId(1));
+        })
+        .drop_without_applying_deltas();
+        let viewport = host.viewports.get(&AreaId(1)).expect("viewport creado");
+        assert!(viewport.seen);
+        assert!(viewport.desired_size.0 > 0 && viewport.desired_size.1 > 0);
+        host.camera_mut(AreaId(2)).distance = 3.0;
+        assert!((host.camera(AreaId(2)).expect("existe").distance - 3.0).abs() < f32::EPSILON);
+        assert!(
+            (host.camera(AreaId(1)).expect("existe").distance - ViewportCamera::default().distance)
+                .abs()
+                < f32::EPSILON
+        );
+    }
+}

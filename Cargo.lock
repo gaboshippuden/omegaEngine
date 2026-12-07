@@ -1835,6 +1835,7 @@ dependencies = [
  "egui",
  "egui-wgpu",
  "omega_core",
+ "omega_editor_ui",
  "omega_render",
  "ron",
  "serde",
