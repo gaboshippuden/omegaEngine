@@ -5,6 +5,7 @@
 //! - `viewport`: cámara orbit/fly y render offscreen del Viewport 3D (implementa [`EditorHost`]).
 //! - `host`: contrato compartido entre ambos; cambiarlo requiere acuerdo.
 
+pub mod app;
 pub mod area;
 pub mod history;
 pub mod inspector;
