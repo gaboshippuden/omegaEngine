@@ -8,6 +8,7 @@
 pub mod area;
 pub mod inspector;
 pub mod layout;
+pub mod map2d;
 pub mod scene;
 pub mod shell;
 pub mod undo;
