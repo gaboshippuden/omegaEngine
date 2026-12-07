@@ -62,3 +62,6 @@ impl<T: 'static + Send + Sync> Component for T {}
 /// Recurso global: cualquier tipo `'static + Send + Sync` (impl automático).
 pub trait Resource: 'static + Send + Sync {}
 impl<T: 'static + Send + Sync> Resource for T {}
+
+#[cfg(test)]
+mod tests;
