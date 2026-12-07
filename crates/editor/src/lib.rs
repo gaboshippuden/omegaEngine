@@ -6,11 +6,13 @@
 //! - `host`: contrato compartido entre ambos; cambiarlo requiere acuerdo.
 
 pub mod area;
+pub mod history;
 pub mod inspector;
 pub mod layout;
 pub mod map2d;
 pub mod node_editor;
 pub mod scene;
+pub mod sculpt;
 pub mod seeds;
 pub mod shell;
 pub mod terrain_view;

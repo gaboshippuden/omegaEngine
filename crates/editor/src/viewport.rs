@@ -244,8 +244,33 @@ impl ViewportHost {
     }
 }
 
+/// Herramienta que recibe el input y pinta encima de un viewport (p. ej. esculpir):
+/// `(ui, respuesta del viewport, cámara, rectángulo)`.
+pub type ViewportTool<'a> = dyn FnMut(&mut egui::Ui, &egui::Response, &ViewportCamera, Rect) + 'a;
+
+impl ViewportHost {
+    /// Como [`EditorHost::viewport_3d`], y después llama a `tool` con el input del área.
+    pub fn viewport_3d_with(
+        &mut self,
+        ui: &mut egui::Ui,
+        area: AreaId,
+        tool: &mut ViewportTool<'_>,
+    ) {
+        let (response, rect) = self.viewport_3d_inner(ui, area);
+        if let Some(camera) = self.camera(area).copied() {
+            tool(ui, &response, &camera, rect);
+        }
+    }
+}
+
 impl EditorHost for ViewportHost {
     fn viewport_3d(&mut self, ui: &mut egui::Ui, area: AreaId) {
+        let _ = self.viewport_3d_inner(ui, area);
+    }
+}
+
+impl ViewportHost {
+    fn viewport_3d_inner(&mut self, ui: &mut egui::Ui, area: AreaId) -> (egui::Response, Rect) {
         omega_core::profile_function!();
         let (rect, response) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
         let default_camera = self.default_camera;
@@ -293,6 +318,7 @@ chunks {chunks}  ·  {}k tris  ·  en vuelo {}  ·  cola {}",
                 Color32::from_black_alpha(200),
             );
         }
+        (response, rect)
     }
 }
 

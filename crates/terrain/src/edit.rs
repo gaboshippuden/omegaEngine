@@ -193,6 +193,19 @@ impl EditLog {
         });
     }
 
+    /// Ediciones cuya caja contiene `p`, en orden de aplicación.
+    #[must_use]
+    pub fn affecting_point(&self, p: DVec3) -> Vec<&TerrainEdit> {
+        let (cell, _) = cell_range((p, p));
+        let Some(ids) = self.index.get(&I64Vec3Key(cell.x, cell.y, cell.z)) else {
+            return Vec::new();
+        };
+        ids.iter()
+            .filter_map(|&id| self.edits.get(id as usize))
+            .filter(|e| overlaps(e.bounds(), (p, p)))
+            .collect()
+    }
+
     /// Ediciones que pueden afectar a las muestras de `key`, en orden de aplicación.
     #[must_use]
     pub fn affecting(&self, key: ChunkKey) -> Vec<&TerrainEdit> {
@@ -324,27 +337,7 @@ fn apply_one(key: ChunkKey, samples: &mut ChunkSamples, edit: &TerrainEdit) {
                 let old = samples.get(x, y, z);
                 let d = f64::from(old.density);
                 let new = match edit.op {
-                    EditOp::Dig => {
-                        let target = d.min(s);
-                        VoxelSample {
-                            density: (d + (target - d) * k) as f32,
-                            material: old.material,
-                        }
-                    }
-                    EditOp::Add { material } => {
-                        let target = d.max(-s);
-                        let density = d + (target - d) * k;
-                        // El material nuevo solo donde la edición vuelve sólido lo que no era.
-                        let material = if density > 0.0 && d <= 0.0 {
-                            material
-                        } else {
-                            old.material
-                        };
-                        VoxelSample {
-                            density: density as f32,
-                            material,
-                        }
-                    }
+                    EditOp::Dig | EditOp::Add { .. } => combine(edit.op, k, s, old),
                     EditOp::Smooth => {
                         let Some(src) = &snapshot else { continue };
                         let avg = neighbour_average(src, x, y, z);
@@ -360,6 +353,46 @@ fn apply_one(key: ChunkKey, samples: &mut ChunkSamples, edit: &TerrainEdit) {
             }
         }
     }
+}
+
+/// Excavar o añadir sobre una muestra con distancia con signo `s` (dentro: `s <= 0`).
+#[allow(clippy::cast_possible_truncation)] // densidad f64 -> f32 del contrato
+fn combine(op: EditOp, k: f64, s: f64, old: VoxelSample) -> VoxelSample {
+    let d = f64::from(old.density);
+    match op {
+        EditOp::Dig => VoxelSample {
+            density: (d + (d.min(s) - d) * k) as f32,
+            material: old.material,
+        },
+        EditOp::Add { material } => {
+            let density = d + (d.max(-s) - d) * k;
+            // El material nuevo solo donde la edición vuelve sólido lo que no era.
+            let material = if density > 0.0 && d <= 0.0 {
+                material
+            } else {
+                old.material
+            };
+            VoxelSample {
+                density: density as f32,
+                material,
+            }
+        }
+        EditOp::Smooth => old,
+    }
+}
+
+/// Aplica `edits` a una muestra suelta en `p` (raycast, consultas). El suavizado necesita
+/// vecinos y aquí se ignora.
+#[must_use]
+pub fn edit_sample(p: DVec3, mut sample: VoxelSample, edits: &[&TerrainEdit]) -> VoxelSample {
+    for edit in edits {
+        let k = edit.strength();
+        let s = edit.sdf(p);
+        if k > 0.0 && s <= 0.0 {
+            sample = combine(edit.op, k, s, sample);
+        }
+    }
+    sample
 }
 
 /// Media de la muestra y sus 6 vecinas (las de fuera del chunk se sustituyen por ella).
@@ -518,6 +551,16 @@ mod tests {
         assert_eq!(log.affecting(key).len(), 1);
         let rebuilt = EditLog::from_edits(log.edits().to_vec());
         assert_eq!(rebuilt.affecting(key).len(), 1);
+    }
+
+    #[test]
+    fn point_sample_matches_chunk_sample() {
+        let key = ChunkKey::new(0, I64Vec3::new(0, -1, 0));
+        let log = EditLog::from_edits(vec![dig([10.0, -3.0, 10.0], 2.5)]);
+        let s = chunk_with(key, &log);
+        let p = DVec3::new(10.0, -3.0, 10.0);
+        let point = edit_sample(p, Flat.sample(p), &log.affecting_point(p));
+        assert!((point.density - density_at(key, &s, [10.0, -3.0, 10.0])).abs() < 1e-6);
     }
 
     #[test]

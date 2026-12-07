@@ -6,9 +6,11 @@ use std::sync::Arc;
 
 use omega_core::math::DVec3;
 use omega_editor::area::EditorType;
+use omega_editor::history::EditorHistory;
 use omega_editor::layout::{self, LAYOUT_FILE_NAME};
 use omega_editor::map2d::{Map2d, surface_height};
 use omega_editor::scene::EditorScene;
+use omega_editor::sculpt::{SculptTool, StrokeDone};
 use omega_editor::seeds::SeedBrowser;
 use omega_editor::shell::{EditorShell, SaveRequest};
 use omega_editor::terrain_view::{TerrainView, place_camera_above};
@@ -45,6 +47,10 @@ struct Running {
 #[derive(Default)]
 struct WorldTools {
     nodes: WorldGenEditor,
+    sculpt: SculptTool,
+    history: EditorHistory,
+    /// Trazo de esculpido terminado en este frame (va al historial tras la UI).
+    stroke: Option<StrokeDone>,
     maps: BTreeMap<AreaId, Map2d>,
     seeds: BTreeMap<AreaId, SeedBrowser>,
     /// Semilla vista en el último frame (al cambiar se recoloca la cámara sobre el suelo).
@@ -65,7 +71,18 @@ struct Host<'a> {
 
 impl EditorHost for Host<'_> {
     fn viewport_3d(&mut self, ui: &mut omega_editor_ui::egui::Ui, area: AreaId) {
-        self.viewport.viewport_3d(ui, area);
+        let Some(worldgen) = self.worldgen.as_deref_mut() else {
+            self.viewport.viewport_3d(ui, area);
+            return;
+        };
+        let sculpt = &mut self.tools.sculpt;
+        let stroke = &mut self.tools.stroke;
+        self.viewport
+            .viewport_3d_with(ui, area, &mut |ui, response, camera, rect| {
+                if let Some(done) = sculpt.viewport_ui(ui, response, camera, rect, worldgen) {
+                    *stroke = Some(done);
+                }
+            });
     }
 
     fn editor_area(
@@ -109,7 +126,11 @@ impl EditorHost for Host<'_> {
     }
 
     fn edit_menu(&mut self, ui: &mut omega_editor_ui::egui::Ui) -> bool {
-        self.scene.edit_menu(ui);
+        self.tools
+            .history
+            .menu_items(ui, self.scene, self.worldgen.as_deref_mut());
+        ui.separator();
+        self.scene.delete_menu_item(ui);
         true
     }
 
@@ -245,6 +266,9 @@ impl App for EditorApp {
             ..
         } = r;
         let output = egui.run(ctx.window, |ui_ctx| {
+            tools
+                .history
+                .handle_shortcuts(ui_ctx, scene, worldgen.as_mut());
             scene.handle_shortcuts(ui_ctx);
             let mut editor_host = Host {
                 viewport: host,
@@ -255,7 +279,14 @@ impl App for EditorApp {
             };
             shell.ui(ui_ctx, &mut editor_host, &stats);
         });
+        if let Some(stroke) = tools.stroke.take() {
+            tools.history.push_terrain(stroke, scene);
+        }
+        tools.history.sync_scene(scene);
         if let Some(msg) = scene.take_message() {
+            shell.set_message(msg);
+        }
+        if let Some(msg) = tools.history.take_message() {
             shell.set_message(msg);
         }
 
@@ -276,7 +307,7 @@ impl App for EditorApp {
             }
             tools.last_seed = Some(seed);
         }
-        if let (Some(terrain), Some(worldgen)) = (host.terrain_mut(), worldgen.as_ref()) {
+        if let (Some(terrain), Some(worldgen)) = (host.terrain_mut(), worldgen.as_mut()) {
             terrain.sync(worldgen);
         }
         if let Some(mut frame) = gpu.begin_frame()? {

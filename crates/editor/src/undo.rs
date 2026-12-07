@@ -221,6 +221,11 @@ impl<Ctx> UndoStack<Ctx> {
         self.redo.len()
     }
 
+    /// Vacía solo el redo (otra parte del editor hizo una acción nueva).
+    pub fn clear_redo(&mut self) {
+        self.redo.clear();
+    }
+
     /// Vacía ambas pilas (p. ej. al cargar otra escena).
     pub fn clear(&mut self) {
         self.undo.clear();

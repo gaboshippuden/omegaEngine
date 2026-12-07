@@ -16,7 +16,7 @@ use omega_render::{
     Gpu, MaterialColor, RenderTarget, TARGET_COLOR_FORMAT, TARGET_DEPTH_FORMAT, TerrainLighting,
     TerrainRenderer, wgpu,
 };
-use omega_terrain::{LodParams, mesh_chunk, select_chunks};
+use omega_terrain::{EditLog, LodParams, apply_edits, mesh_chunk, select_chunks};
 use omega_world::{ChunkPipeline, PipelineError, StreamEvent, StreamParams, StreamStats, Streamer};
 
 use crate::map2d::surface_height;
@@ -32,6 +32,7 @@ const RESELECT_DISTANCE: f64 = 4.0;
 /// Pipeline de chunks del editor: muestrea el grafo compilado y malla con Transvoxel.
 struct ProcgenPipeline {
     field: Arc<CompiledGraph>,
+    edits: Arc<EditLog>,
 }
 
 impl ChunkPipeline for ProcgenPipeline {
@@ -46,6 +47,10 @@ impl ChunkPipeline for ProcgenPipeline {
         }
         let mut samples = ChunkSamples::new();
         self.field.sample_chunk(key, &mut samples);
+        let edits = self.edits.affecting(key);
+        if !edits.is_empty() {
+            apply_edits(key, &mut samples, &edits);
+        }
         if samples.is_uniform() {
             return Ok(None);
         }
@@ -110,6 +115,8 @@ pub struct TerrainView {
     lod: LodParams,
     /// Revisión de [`WorldGenState`] con la que se construyó el pipeline.
     revision: Option<u64>,
+    /// Generación de ediciones con la que se construyó el pipeline.
+    edit_generation: Option<u64>,
     /// Chunks deseados y el punto desde el que se calcularon.
     wanted: Vec<(ChunkKey, TransitionFaces)>,
     selected_from: Option<DVec3>,
@@ -125,6 +132,7 @@ impl TerrainView {
             renderer: None,
             lod: editor_lod_params(),
             revision: None,
+            edit_generation: None,
             wanted: Vec::new(),
             selected_from: None,
             visible: true,
@@ -172,19 +180,32 @@ impl TerrainView {
             .map_or((0, 0), |r| (r.chunk_count(), r.triangle_count()))
     }
 
-    /// Reconstruye el pipeline si cambió la revisión de `worldgen`.
-    pub fn sync(&mut self, worldgen: &WorldGenState) {
-        if self.revision == Some(worldgen.revision()) {
+    /// Sigue los cambios de `worldgen`: grafo o semilla nuevos regeneran todo; ediciones
+    /// nuevas remallan solo las zonas sucias (sin parpadeo).
+    pub fn sync(&mut self, worldgen: &mut WorldGenState) {
+        let full = self.revision != Some(worldgen.revision());
+        let edited = self.edit_generation != Some(worldgen.edit_generation());
+        if !full && !edited {
             return;
         }
         self.revision = Some(worldgen.revision());
+        self.edit_generation = Some(worldgen.edit_generation());
         let pipeline: Arc<dyn ChunkPipeline> = match worldgen.compiled() {
             Some(field) => Arc::new(ProcgenPipeline {
                 field: Arc::clone(field),
+                edits: Arc::clone(worldgen.edits()),
             }),
             None => Arc::new(EmptyPipeline),
         };
-        self.streamer.set_pipeline(pipeline);
+        let dirty = worldgen.take_dirty();
+        if full {
+            self.streamer.set_pipeline(pipeline);
+        } else {
+            self.streamer.replace_pipeline(pipeline);
+            for (min, max) in dirty {
+                self.streamer.invalidate(min, max);
+            }
+        }
     }
 
     /// Avanza el streaming hacia la cámara y sube a GPU lo terminado. Una vez por frame.

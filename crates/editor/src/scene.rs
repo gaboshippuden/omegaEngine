@@ -151,6 +151,11 @@ impl EditorScene {
         self.fix_selection();
     }
 
+    /// Vacía el redo de la escena (acción nueva en otro dominio, ver `history`).
+    pub fn clear_redo(&mut self) {
+        self.undo.clear_redo();
+    }
+
     fn run(&mut self, cmd: Box<dyn Command<World>>) {
         if let Err(e) = self.undo.push_and_apply(cmd, &mut self.world) {
             self.say(format!("Error: {e}"));
@@ -226,6 +231,19 @@ impl EditorScene {
             self.redo();
         }
         ui.separator();
+        if ui
+            .add_enabled(
+                self.selected.is_some(),
+                Button::new("Borrar entidad").shortcut_text("Supr"),
+            )
+            .clicked()
+        {
+            self.delete_selected();
+        }
+    }
+
+    /// Entrada "Borrar entidad" del menú Editar (el deshacer global lo pone `history`).
+    pub fn delete_menu_item(&mut self, ui: &mut Ui) {
         if ui
             .add_enabled(
                 self.selected.is_some(),
