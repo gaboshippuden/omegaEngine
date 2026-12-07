@@ -23,6 +23,10 @@ pedantic = { level = "warn", priority = -1 }
 
 # --- Internos ---
 omega_core = { path = "crates/core" }
+omega_reflect = { path = "crates/reflect" }
+omega_reflect_derive = { path = "crates/reflect/reflect_derive" }
+omega_ecs = { path = "crates/ecs" }
+omega_jobs = { path = "crates/jobs" }
 omega_platform = { path = "crates/platform" }
 omega_render = { path = "crates/render" }
 omega_editor_ui = { path = "crates/editor_ui" }
@@ -43,6 +47,12 @@ egui-wgpu = "0.38"
 egui-winit = "0.38"
 serde = { version = "1", features = ["derive"] }
 ron = "0.12"
+# M2 (aprobadas 2026-12-07)
+rayon = "1.12"
+crossbeam = "0.8"
+syn = { version = "2", features = ["full"] }
+quote = "1"
+proc-macro2 = "1"
 
 [profile.dev]
 opt-level = 1

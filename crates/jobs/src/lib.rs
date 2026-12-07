@@ -1,1 +1,1 @@
-//! Scheduler de sistemas por fases y job system con prioridad y cancelación sobre rayon.
+//! Job system para trabajo largo (generación, mallado) con prioridad y cancelación sobre rayon.
