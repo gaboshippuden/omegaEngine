@@ -6,8 +6,10 @@
 //! - `host`: contrato compartido entre ambos; cambiarlo requiere acuerdo.
 
 pub mod area;
+pub mod inspector;
 pub mod layout;
 pub mod shell;
+pub mod undo;
 pub mod viewport;
 pub mod workspace;
 
