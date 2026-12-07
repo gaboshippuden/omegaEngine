@@ -15,3 +15,6 @@
 editor_layout.ron
 editor_layout.ron.bak
 /saves/
+
+# Worktrees de agentes de Claude Code
+.claude/worktrees/

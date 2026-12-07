@@ -18,16 +18,19 @@ dependencias sin usar); al empezar a usar una de la tabla "Previstas" se mueve a
 | `tracing` | 0.1 | todo el motor | Logging estructurado. |
 | `tracing-subscriber` | 0.3 (feature `env-filter`) | `omega_core::log` | Salida de logs y filtro por `RUST_LOG`. |
 | `puffin` | 0.20 | `omega_core::profiling` | Zonas de profiling. |
+| `egui` | 0.38 (feature `default_fonts`) | `omega_editor_ui`, `omega_editor` | Widgets inmediatos del editor. Sin `default_fonts` no hay texto. |
+| `egui-wgpu` | 0.38 | `omega_editor_ui`, `omega_editor::viewport` | Pintar egui con wgpu; texturas nativas para viewports. |
+| `egui-winit` | 0.38 | `omega_editor_ui` | Eventos de ventana para egui. |
+| `serde` | 1 (feature `derive`) | `omega_editor`, `omega_editor_ui` | Serialización de layout y tema. |
+| `ron` | 0.12 | `omega_editor::layout`, `omega_editor_ui::theme` | `editor_layout.ron`, `assets/editor/theme.ron`. |
 
 ## Previstas (aprobadas, aún sin usar)
 
 | Crate | Versión prevista | Hito | Notas |
 |---|---|---|---|
-| `egui`, `egui-wgpu`, `egui-winit` | 0.38 | M1 | Alineadas con wgpu 30 / winit 0.30. |
-| `egui_dock` | 0.23 | M1 | Requiere egui 0.38. Puede no hacer falta si las áreas estilo Blender son propias. |
+| `egui_dock` | 0.23 | — | No usado: las áreas estilo Blender son propias (ADR 0003). Se mantiene aprobado por si un editor necesita pestañas internas. |
 | `puffin_egui` | — | M1 | **Conflicto:** la última (0.30) requiere egui 0.33, incompatible con egui 0.38. Opciones a decidir en M1: esperar versión nueva, panel de profiler propio leyendo `puffin` directamente, o fijar otra versión. |
 | `rayon`, `crossbeam` | 1.12 / 0.8 | M2 | Job system. |
-| `serde`, `ron` | 1 / 0.12 | M1 | Layout del editor en RON. |
 | `bincode` | 2.0.1 | M4 | Existe una 3.0.0 (dic. 2025) que hay que revisar antes de usar; por precaución se prevé 2.0.1. |
 | `lz4_flex` | 0.14 | M4 | Compresión de saves. |
 | `xxhash-rust` | 0.8 | M3 | Hash estable para semillas. |

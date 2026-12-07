@@ -1,23 +1,55 @@
-//! Binario del editor. M0: abre una ventana y la limpia con wgpu.
+//! Binario del editor: shell estilo Blender (áreas, workspaces) sobre egui + wgpu.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 
+use omega_editor::FrameStats;
+use omega_editor::layout::{self, LAYOUT_FILE_NAME};
+use omega_editor::shell::{EditorShell, SaveRequest};
+use omega_editor::viewport::ViewportHost;
+use omega_editor_ui::{DEFAULT_THEME_PATH, EguiIntegration, Theme};
+use omega_platform::winit::event::WindowEvent;
 use omega_platform::winit::window::Window;
 use omega_platform::{App, FrameContext, FrameOutcome, WindowConfig};
-use omega_render::wgpu;
-use omega_render::{Gpu, RenderError};
+use omega_render::{Gpu, RenderError, wgpu};
 
-/// Gris oscuro tipo Blender (lineal; la superficie es sRGB).
-const CLEAR: wgpu::Color = wgpu::Color {
-    r: 0.017,
-    g: 0.017,
-    b: 0.020,
-    a: 1.0,
-};
+/// Suavizado exponencial del FPS mostrado en la barra de estado.
+const FPS_SMOOTHING: f32 = 0.1;
 
-#[derive(Default)]
+/// Estado que existe una vez creada la ventana.
+struct Running {
+    gpu: Gpu,
+    egui: EguiIntegration,
+    host: ViewportHost,
+    shell: EditorShell,
+    frame_secs: f32,
+}
+
 struct EditorApp {
-    gpu: Option<Gpu>,
+    /// Layout por proyecto: de momento, el directorio de trabajo.
+    layout_path: PathBuf,
+    running: Option<Running>,
+}
+
+impl EditorApp {
+    fn new() -> Self {
+        Self {
+            layout_path: PathBuf::from(LAYOUT_FILE_NAME),
+            running: None,
+        }
+    }
+
+    fn save_layout(&self, reason: SaveRequest) -> Option<String> {
+        let running = self.running.as_ref()?;
+        match layout::save(&self.layout_path, running.shell.workspaces()) {
+            Ok(()) if reason == SaveRequest::User => Some("Layout guardado".to_owned()),
+            Ok(()) => None,
+            Err(e) => {
+                tracing::error!(error = %e, "no se pudo guardar el layout");
+                Some(e.to_string())
+            }
+        }
+    }
 }
 
 impl App for EditorApp {
@@ -25,21 +57,93 @@ impl App for EditorApp {
 
     fn init(&mut self, window: Arc<Window>) -> Result<(), Self::Error> {
         let size = window.inner_size();
-        self.gpu = Some(Gpu::new(window, size.width, size.height)?);
+        let gpu = Gpu::new(Arc::clone(&window), size.width, size.height)?;
+        let egui = EguiIntegration::new(&window, &gpu);
+        let theme = Theme::load_or_default(std::path::Path::new(DEFAULT_THEME_PATH));
+        theme.apply(egui.context());
+        let host = ViewportHost::new(theme.viewport_bg);
+
+        let (workspaces, warning) = layout::load_or_default(&self.layout_path);
+        let mut shell = EditorShell::new(workspaces);
+        if let Some(w) = warning {
+            tracing::warn!(warning = %w, "layout");
+            shell.set_message(w);
+        }
+        self.running = Some(Running {
+            gpu,
+            egui,
+            host,
+            shell,
+            frame_secs: 1.0 / 60.0,
+        });
         Ok(())
     }
 
     fn resize(&mut self, width: u32, height: u32) {
-        if let Some(gpu) = &mut self.gpu {
-            gpu.resize(width, height);
+        if let Some(r) = &mut self.running {
+            r.gpu.resize(width, height);
         }
     }
 
-    fn frame(&mut self, _ctx: &FrameContext<'_>) -> Result<FrameOutcome, Self::Error> {
-        if let Some(gpu) = &mut self.gpu {
-            gpu.clear(CLEAR)?;
+    fn window_event(&mut self, window: &Window, event: &WindowEvent) -> bool {
+        self.running
+            .as_mut()
+            .is_some_and(|r| r.egui.on_window_event(window, event))
+    }
+
+    fn frame(&mut self, ctx: &FrameContext<'_>) -> Result<FrameOutcome, Self::Error> {
+        let Some(r) = &mut self.running else {
+            return Ok(FrameOutcome::Continue);
+        };
+        omega_core::profile_scope!("editor_frame");
+
+        let dt = ctx.time.delta_secs();
+        if dt > 0.0 {
+            r.frame_secs += (dt - r.frame_secs) * FPS_SMOOTHING;
         }
-        Ok(FrameOutcome::Continue)
+        let stats = FrameStats {
+            fps: if r.frame_secs > 0.0 {
+                1.0 / r.frame_secs
+            } else {
+                0.0
+            },
+            frame_ms: r.frame_secs * 1000.0,
+            seed: 0,
+        };
+
+        let Running {
+            gpu,
+            egui,
+            host,
+            shell,
+            ..
+        } = r;
+        let output = egui.run(ctx.window, |ui_ctx| shell.ui(ui_ctx, host, &stats));
+
+        if let Some(mut frame) = gpu.begin_frame()? {
+            host.render(gpu, &mut frame.encoder, egui);
+            egui.paint(gpu, &mut frame, output, Some(wgpu::Color::BLACK));
+            gpu.end_frame(frame);
+        }
+
+        let save = r.shell.take_save_request();
+        let quit = r.shell.take_quit_request();
+        if let Some(reason) = save
+            && let Some(msg) = self.save_layout(reason)
+            && let Some(r) = &mut self.running
+        {
+            r.shell.set_message(msg);
+        }
+        Ok(if quit {
+            FrameOutcome::Exit
+        } else {
+            FrameOutcome::Continue
+        })
+    }
+
+    fn exiting(&mut self) {
+        // Guardado final del layout (también cubre cerrar con la X de la ventana).
+        let _ = self.save_layout(SaveRequest::Changed);
     }
 }
 
@@ -51,6 +155,6 @@ fn main() -> anyhow::Result<()> {
         title: "omegaEngine — Editor".to_owned(),
         ..WindowConfig::default()
     };
-    omega_platform::run(config, EditorApp::default())?;
+    omega_platform::run(config, EditorApp::new())?;
     Ok(())
 }

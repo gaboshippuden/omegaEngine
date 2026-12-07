@@ -520,6 +520,8 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "omega_core",
+ "omega_editor",
+ "omega_editor_ui",
  "omega_platform",
  "omega_render",
  "tracing",

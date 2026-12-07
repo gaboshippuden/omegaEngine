@@ -89,6 +89,10 @@ pub trait App {
     fn window_event(&mut self, _window: &Window, _event: &WindowEvent) -> bool {
         false
     }
+
+    /// El bucle va a terminar (ventana cerrada o [`FrameOutcome::Exit`]). Último momento para
+    /// guardar estado. Por defecto no hace nada.
+    fn exiting(&mut self) {}
 }
 
 struct Runner<A: App> {
@@ -171,6 +175,10 @@ impl<A: App> ApplicationHandler for Runner<A> {
             WindowEvent::RedrawRequested => self.redraw(event_loop),
             _ => {}
         }
+    }
+
+    fn exiting(&mut self, _event_loop: &ActiveEventLoop) {
+        self.app.exiting();
     }
 
     fn about_to_wait(&mut self, _event_loop: &ActiveEventLoop) {
