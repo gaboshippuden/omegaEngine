@@ -7,6 +7,7 @@ pub mod error;
 pub mod log;
 pub mod profiling;
 pub mod task;
+pub mod voxel;
 
 pub use error::CoreError;
 

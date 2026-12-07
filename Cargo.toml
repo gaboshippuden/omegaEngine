@@ -28,6 +28,8 @@ omega_reflect_derive = { path = "crates/reflect/reflect_derive" }
 omega_ecs = { path = "crates/ecs" }
 omega_jobs = { path = "crates/jobs" }
 omega_world = { path = "crates/world" }
+omega_procgen = { path = "crates/procgen" }
+omega_terrain = { path = "crates/terrain" }
 omega_platform = { path = "crates/platform" }
 omega_render = { path = "crates/render" }
 omega_editor_ui = { path = "crates/editor_ui" }
@@ -53,6 +55,8 @@ rayon = "1.12"
 syn = { version = "2", features = ["full"] }
 quote = "1"
 proc-macro2 = "1"
+# M3 (lista aprobada §4)
+xxhash-rust = { version = "0.8", features = ["xxh3"] }
 
 [profile.dev]
 opt-level = 1
