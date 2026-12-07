@@ -1,0 +1,44 @@
+# Dependencias
+
+Registro obligatorio (spec §3.5). Solo crates de la lista aprobada (spec §4); cualquier otro se
+propone con motivo, alternativa propia y coste, y espera aprobación.
+
+`Cargo.toml` raíz solo declara en `[workspace.dependencies]` lo que ya se usa (cargo avisa de
+dependencias sin usar); al empezar a usar una de la tabla "Previstas" se mueve a "En uso".
+
+## En uso
+
+| Crate | Versión | Usado en | Para qué |
+|---|---|---|---|
+| `wgpu` | 30 | `omega_render` | API gráfica. Fijada a 30 (no 31) porque `egui-wgpu` 0.38 requiere `wgpu ^30`. |
+| `winit` | 0.30.13 | `omega_platform` | Ventana, eventos, teclado. 0.31 está en beta y `egui-winit` 0.38 requiere `^0.30.13`. |
+| `glam` | 0.34 | `omega_core` (re-export `math`) | Vectores, matrices, quaterniones. |
+| `thiserror` | 2 | librerías | Errores tipados. |
+| `anyhow` | 1 | `apps/*` (solo binarios) | Errores en `main`. |
+| `tracing` | 0.1 | todo el motor | Logging estructurado. |
+| `tracing-subscriber` | 0.3 (feature `env-filter`) | `omega_core::log` | Salida de logs y filtro por `RUST_LOG`. |
+| `puffin` | 0.20 | `omega_core::profiling` | Zonas de profiling. |
+
+## Previstas (aprobadas, aún sin usar)
+
+| Crate | Versión prevista | Hito | Notas |
+|---|---|---|---|
+| `egui`, `egui-wgpu`, `egui-winit` | 0.38 | M1 | Alineadas con wgpu 30 / winit 0.30. |
+| `egui_dock` | 0.23 | M1 | Requiere egui 0.38. Puede no hacer falta si las áreas estilo Blender son propias. |
+| `puffin_egui` | — | M1 | **Conflicto:** la última (0.30) requiere egui 0.33, incompatible con egui 0.38. Opciones a decidir en M1: esperar versión nueva, panel de profiler propio leyendo `puffin` directamente, o fijar otra versión. |
+| `rayon`, `crossbeam` | 1.12 / 0.8 | M2 | Job system. |
+| `serde`, `ron` | 1 / 0.12 | M1 | Layout del editor en RON. |
+| `bincode` | 2.0.1 | M4 | Existe una 3.0.0 (dic. 2025) que hay que revisar antes de usar; por precaución se prevé 2.0.1. |
+| `lz4_flex` | 0.14 | M4 | Compresión de saves. |
+| `xxhash-rust` | 0.8 | M3 | Hash estable para semillas. |
+| `gilrs` | 0.11 | M5 | Gamepad. |
+| `image`, `gltf` | 0.25 / 1.4 | M6 | Bakers. |
+| `cpal` | 0.18 | M8 | Audio. |
+| `rfd` | 0.18 | M1+ | Diálogos de archivo. |
+| `proptest`, `criterion` | 1.12 / 0.8 | M3 | Tests de propiedades y benchmarks. |
+
+## Rechazadas / sustituidas por código propio
+
+| Crate | Motivo |
+|---|---|
+| `pollster` | No aprobado. Sustituido por `omega_core::task::block_on` (~20 líneas, sin `unsafe`). |
