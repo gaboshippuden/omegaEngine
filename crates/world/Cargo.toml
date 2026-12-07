@@ -11,4 +11,7 @@ workspace = true
 
 [dependencies]
 omega_core.workspace = true
+omega_jobs.workspace = true
 omega_reflect.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
