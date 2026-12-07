@@ -8,7 +8,7 @@ use thiserror::Error;
 use winit::application::ApplicationHandler;
 use winit::dpi::LogicalSize;
 use winit::error::{EventLoopError, OsError};
-use winit::event::WindowEvent;
+use winit::event::{ElementState, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::window::{Window, WindowId};
 
@@ -81,8 +81,14 @@ pub trait App {
     /// Un error detiene el bucle y lo devuelve [`run`].
     fn frame(&mut self, ctx: &FrameContext<'_>) -> Result<FrameOutcome, Self::Error>;
 
-    /// Eventos de ventana crudos (para UI en M1). Por defecto se ignoran.
-    fn window_event(&mut self, _window: &Window, _event: &WindowEvent) {}
+    /// Eventos de ventana crudos, antes de que la plataforma los procese (p. ej. para la UI).
+    ///
+    /// Devuelve `true` si la app consumió el evento (la UI lo capturó): entonces la plataforma
+    /// no lo pasa a [`Input`]. Cerrar, redimensionar, redibujar, perder el foco y soltar teclas
+    /// se procesan siempre. Por defecto no se consume nada.
+    fn window_event(&mut self, _window: &Window, _event: &WindowEvent) -> bool {
+        false
+    }
 }
 
 struct Runner<A: App> {
@@ -150,11 +156,17 @@ impl<A: App> ApplicationHandler for Runner<A> {
         if window.id() != id {
             return;
         }
-        self.app.window_event(&window, &event);
+        let consumed = self.app.window_event(&window, &event);
         match event {
             WindowEvent::CloseRequested => event_loop.exit(),
             WindowEvent::Resized(size) => self.app.resize(size.width, size.height),
-            WindowEvent::KeyboardInput { event, .. } => self.input.on_key(&event),
+            // Las teclas soltadas pasan siempre: si no, una tecla pulsada antes de que la UI
+            // capturase el foco se quedaría pulsada para siempre.
+            WindowEvent::KeyboardInput { event, .. }
+                if !consumed || event.state == ElementState::Released =>
+            {
+                self.input.on_key(&event);
+            }
             WindowEvent::Focused(false) => self.input.clear(),
             WindowEvent::RedrawRequested => self.redraw(event_loop),
             _ => {}

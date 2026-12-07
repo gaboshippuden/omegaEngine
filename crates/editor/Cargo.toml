@@ -12,6 +12,7 @@ workspace = true
 [dependencies]
 omega_core.workspace = true
 omega_render.workspace = true
+omega_editor_ui.workspace = true
 egui.workspace = true
 egui-wgpu.workspace = true
 serde.workspace = true

@@ -1,0 +1,23 @@
+// Tema del editor (oscuro tipo Blender 4.x). Colores sRGB (r, g, b) de 0 a 255.
+// Los campos que falten toman el valor por defecto; un archivo inválido usa el tema por defecto
+// y deja un aviso en el log.
+(
+    window_bg: (29, 29, 29),      // #1d1d1d: huecos entre áreas, campos de texto
+    panel_bg: (48, 48, 48),       // #303030: paneles y áreas
+    header_bg: (61, 61, 61),      // cabeceras de área y barras
+    popup_bg: (24, 24, 24),       // menús y popups
+    viewport_bg: (57, 57, 57),    // fondo del viewport 3D
+    widget_bg: (84, 84, 84),      // #545454: botones
+    widget_hover: (101, 101, 101),
+    border: (36, 36, 36),
+    text: (230, 230, 230),
+    text_weak: (160, 160, 160),
+    accent: (71, 114, 179),       // #4772b3: selección y widget activo
+    warning: (230, 160, 50),
+    error: (220, 70, 70),
+    corner_radius: 4,
+    font_size: 13.0,
+    item_spacing: (6.0, 4.0),
+    button_padding: (6.0, 2.0),
+    interact_height: 20.0,
+)
