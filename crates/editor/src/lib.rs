@@ -13,6 +13,7 @@ pub mod shell;
 pub mod undo;
 pub mod viewport;
 pub mod workspace;
+pub mod worldgen;
 
 mod host;
 
