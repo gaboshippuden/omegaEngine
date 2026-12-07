@@ -1962,7 +1962,10 @@ name = "omega_world"
 version = "0.1.0"
 dependencies = [
  "omega_core",
+ "omega_jobs",
  "omega_reflect",
+ "thiserror 2.0.21",
+ "tracing",
 ]
 
 [[package]]
