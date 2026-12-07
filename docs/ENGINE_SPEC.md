@@ -12,13 +12,14 @@ Un motor procedural propio y **genérico** en Rust para mundos procedurales enor
 - **Terreno volumétrico** (campos de densidad) con cuevas, overhangs y excavación.
 - **Multitudes masivas:** cientos de agentes activos con simulación por niveles de detalle; miles en estado abstracto (primer uso: hordas de zombies).
 - **Editor integrado** con interfaz estilo Blender: workspaces en tabs, áreas divisibles y editores intercambiables.
+- **Editor de proyectos tipo Unity/Godot:** el usuario crea sus juegos como proyectos independientes con todas las herramientas del editor (escenas, prefabs, assets, mundos, lógica en Rust con recarga en caliente, play-in-editor, exportar). Ver ADR 0008.
 
 ### 1.1 Alcance: motor genérico (decisión del 2026-12-07)
 
 - El motor **no** es un motor de zombies. Los crates del motor (`core` … `editor`) no contienen lógica, nombres ni contenido específicos de un juego.
-- Lo específico del juego de zombies (zombies, hordas como concepto de juego, loot, inventario, combate concretos) vive en el proyecto del juego (`crates/game` + `apps/game` por ahora; más adelante, fuera del repositorio del motor).
+- Lo específico de un juego (zombies, hordas como concepto de juego, loot, inventario, combate concretos) vive en el **proyecto** de ese juego, fuera del repositorio del motor, escrito por el usuario con las herramientas del editor (§7.12, §7.13; ADR 0008).
 - Cuando la spec habla de zombies/hordas en un sistema del motor (IA, render, guardado, editor), se implementa la **capacidad genérica** (agentes, multitudes, LOD de simulación, grupos abstractos) y el juego la especializa.
-- Los hitos M6–M8 se validan con el juego de referencia, pero el código del motor resultante debe servir a otros proyectos.
+- Los hitos M9–M11 se validan con el juego de referencia (el primer proyecto del usuario), pero el código del motor resultante debe servir a cualquier proyecto.
 
 ## 2. Qué significa "desde cero"
 
@@ -89,11 +90,12 @@ Workspace de Cargo:
   audio/        mezclador, espacialización
   save/         semilla + deltas, versionado
   editor_ui/    capa sobre egui: tema, widgets, docking
-  editor/       workspaces, áreas, herramientas, undo, PIE
-  game/         proyecto de referencia: lógica del juego de zombies (no es parte del motor)
+  editor/       workspaces, áreas, herramientas, undo, PIE, proyectos, carga de la lógica del proyecto
 /apps
-  editor/       binario del editor
-  game/         binario del juego (sin editor)
+  editor/       binario del editor (mínimo: arranca `omega_editor`)
+  game/         runtime genérico: carga y ejecuta un proyecto exportado (sin editor)
+/templates
+  project/      plantilla de proyecto nuevo (incluye el crate `game/` y el grafo por defecto)
 /tools
   asset_baker/  glTF/imagenes -> formato cocinado
   vat_baker/    animaciones -> texturas de vértices
@@ -102,7 +104,7 @@ Workspace de Cargo:
 /docs           spec, ADRs, dependencias
 ```
 
-Regla de dependencias entre crates: `core` no depende de nada; `game` y `editor` pueden depender de todo; `game` **nunca** depende de `editor`. El binario del juego compila sin el editor.
+Regla de dependencias entre crates: `core` no depende de nada; `editor` puede depender de todo; el crate `game/` de un proyecto depende de los crates del motor pero **nunca** de `editor`. El runtime (`apps/game`) compila sin el editor.
 
 ## 6. Convenciones de código
 
@@ -185,6 +187,21 @@ Regla de dependencias entre crates: `core` no depende de nada; `game` y `editor`
 - Formato bincode + lz4 con versión y migraciones.
 - Si cambia el generador, el save guarda la versión con la que se creó el mundo.
 
+### 7.12 Proyectos y escenas
+
+- Un **proyecto** es una carpeta independiente del repositorio del motor (estructura en ADR 0008): `project.oeproj` (RON), `editor_layout.ron`, `scenes/*.oescene`, `prefabs/*.oeprefab`, `worlds/*.oef`, `worldgen/*.ron`, `assets/` y el crate `game/`.
+- El editor arranca en un **gestor de proyectos** (crear desde plantilla, abrir, recientes). Todas las rutas son relativas al proyecto; nada depende del directorio de trabajo.
+- **Escenas** en RON generadas con la reflexión: entidades, componentes y referencias a mundos y assets. **Prefabs**: entidades reutilizables instanciables en escenas.
+- Versión del formato en cada archivo y migraciones, igual que los saves.
+
+### 7.13 Gameplay en Rust con recarga en caliente
+
+- La lógica de cada juego vive en el crate `game/` del proyecto (cdylib generado desde la plantilla). Declara componentes (`#[derive(Component, Reflect)]`), recursos y sistemas, y los registra con una macro.
+- El editor compila el crate con `cargo build` y lo carga con FFI propia (`LoadLibraryW` / `dlopen`); los errores de compilación se muestran en la Consola.
+- **Recarga en caliente** al guardar: serializar con la reflexión los componentes de tipos del proyecto, quitar sus registros, descargar, cargar la nueva versión, registrar y deserializar. El motor nunca guarda punteros a código de una librería descargable.
+- **Huella de ABI** (versión de rustc + versión del motor) exportada por la librería; el editor rechaza una que no coincida.
+- El motor ofrece componentes y sistemas listos (jugador, cámara, física, agentes…) que el proyecto usa, configura o sustituye.
+
 ## 8. Editor estilo Blender
 
 ### 8.1 Layout general
@@ -205,7 +222,7 @@ Cada workspace es un layout guardado de áreas pensado para un proceso. Se puede
 | **WorldGen** | Diseñar el generador de terreno y biomas | Editor de nodos de densidad, Viewport de previsualización, Navegador de semillas, Propiedades del nodo |
 | **Terrain** | Editar terreno (deltas), ver LODs y chunks | Viewport con herramientas de esculpido, overlay de chunks/LOD, Propiedades del pincel |
 | **Population** | Reglas de flora, ruinas, ciudades, loot | Editor de reglas, Mapa 2D de densidad, Viewport |
-| **Horde / AI** | Zombies, hordas, director | Viewport con overlays (flow fields, LOD de simulación, percepción), Gráfica del director, Lista de hordas |
+| **AI** | Agentes, multitudes, director | Viewport con overlays (flow fields, LOD de simulación, percepción), Gráfica del director, Lista de hordas |
 | **Materials** | Materiales y shaders | Editor de nodos de material, Previsualización en esfera, Editor de código WGSL |
 | **Animation** | Clips, blending, cocinado VAT | Viewport de personaje, Línea de tiempo, Lista de clips |
 | **Play** | Probar el juego dentro del editor | Viewport de juego a pantalla grande, Consola, Profiler mini |
@@ -221,7 +238,7 @@ Cada workspace es un layout guardado de áreas pensado para un proceso. Se puede
 - **Mapa 2D:** vista cenital del mundo generado (altura, bioma, densidad de zombies) con zoom y saltos por coordenada.
 - **Navegador de semillas:** probar semillas, guardar favoritas, comparar dos lado a lado.
 - **Línea de tiempo:** clips de animación y eventos.
-- **Consola/Log:** logs de `tracing` filtrables y comandos (`tp x y z`, `seed 1234`, `spawn horde 200`).
+- **Consola/Log:** logs de `tracing` filtrables y comandos (`tp x y z`, `seed 1234`, `spawn <prefab> 200`).
 - **Profiler:** puffin_egui integrado.
 - **Editor de texto:** WGSL y RON con resaltado básico y recarga al guardar.
 
@@ -276,20 +293,35 @@ Cada hito tiene criterios de aceptación. Claude Code no empieza el siguiente ha
 - Herramientas de esculpido en el workspace Terrain; deltas; save/load.
 - Aceptación: excavar, guardar, cerrar, recargar y ver el mismo cambio.
 
-**M5 — Jugador**
-- Controlador de personaje, cámara en primera/tercera persona, input con gamepad, play-in-editor.
-- Aceptación: caminar y saltar sobre terreno generado y editado dentro del editor.
+**M5 — Proyectos y escenas**
+- Gestor de proyectos (crear desde plantilla, abrir, recientes); rutas relativas al proyecto; la lógica del editor sale de `apps/editor` a `omega_editor`.
+- Escenas `.oescene` y prefabs `.oeprefab` (RON por reflexión); el mundo `.oef` como asset del proyecto.
+- Mallas primitivas (cubo, esfera, cápsula, plano) con material simple; selección por clic y gizmos mover/rotar/escalar.
+- Aceptación: crear un proyecto, colocar entidades, guardar, cerrar el editor, reabrir y encontrar proyecto y escena intactos.
 
-**M6 — Agentes y multitudes (validado con zombies)**
-- Un zombi completo (percepción, estados, animación) -> flow fields -> LOD de simulación -> VAT e instancing -> hordas abstractas -> director.
-- Workspace Horde/AI con overlays.
-- Aceptación: 500 zombies activos a 60 fps en el hardware objetivo; hordas lejanas persisten al guardar.
+**M6 — Gameplay en Rust con recarga en caliente**
+- Plantilla del crate `game/`; compilación desde el editor con errores en la Consola; carga dinámica con FFI propia y huella de ABI.
+- Protocolo de descarga/recarga que conserva el estado por reflexión; los componentes del proyecto aparecen en Propiedades.
+- Aceptación: escribir un componente y un sistema en el proyecto, verlo en Propiedades, cambiar el código y que el editor lo recargue sin perder la escena.
 
-**M7 — Población y ciudades**
-- Reglas de flora y props, ruinas y ciudades por grafo de calles y plantillas modulares, loot.
+**M7 — Jugador y play-in-editor**
+- Física (colisión contra la malla LOD0, raycasts), controlador de personaje con cápsula, cámara en primera/tercera persona, input por acciones con gamepad, play-in-editor con instantánea y restauración.
+- Todo expuesto como componentes del motor que el proyecto usa o sustituye.
+- Aceptación: caminar y saltar sobre terreno generado y editado dentro del editor; un cambio en el código del proyecto (p. ej. la velocidad) se ve al pulsar Play.
 
-**M8 — Juego**
-- Audio, ciclo día/noche, inventario, combate, build del juego sin editor.
+**M8 — Assets**
+- Importación de glTF, texturas y audio desde el Explorador de assets, con miniaturas; formato cocinado (`asset_baker`); materiales; arrastrar al viewport. Paleta de materiales del terreno definida por proyecto.
+- Aceptación: importar un modelo, colocarlo en la escena, guardar y recargar.
+
+**M9 — Agentes y multitudes (validado con zombies)**
+- Flow fields, LOD de simulación, VAT e instancing, grupos abstractos y director, como capacidades genéricas expuestas al proyecto. Workspace AI con overlays.
+- Aceptación: en su proyecto, el usuario monta zombies con estas piezas: 500 agentes activos a 60 fps en el hardware objetivo; los grupos lejanos persisten al guardar.
+
+**M10 — Población y ciudades**
+- Editor de reglas de flora y props, ruinas y ciudades por grafo de calles y plantillas modulares.
+
+**M11 — Exportar y sistemas de juego**
+- Audio, ciclo día/noche, UI de juego (HUD); Archivo > Exportar genera un ejecutable del proyecto con el runtime `apps/game`, sin editor.
 
 ## 11. Prompts de arranque para Claude Code
 

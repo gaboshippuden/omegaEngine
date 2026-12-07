@@ -1,6 +1,6 @@
 # ADR 0005 — Alcance: motor procedural genérico
 
-- Estado: aceptado
+- Estado: aceptado (ampliado por ADR 0008: el juego vive en un proyecto del usuario, fuera del motor; `crates/game` se elimina)
 - Fecha: 2026-12-07
 
 ## Contexto

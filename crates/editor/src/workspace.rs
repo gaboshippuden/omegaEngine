@@ -115,10 +115,10 @@ impl Workspaces {
         let left = tb(0.6, b.leaf(E::Viewport3d), b.leaf(E::NodeEditor));
         push("Population", lr(0.65, left, b.leaf(E::Map2d)));
 
-        // Horde / AI: viewport con overlays | (gráfica del director / lista de hordas).
+        // AI: viewport con overlays | (gráfica del director / lista de grupos).
         let left = b.leaf(E::Viewport3d);
         let right = tb(0.5, b.leaf(E::Timeline), b.leaf(E::Outliner));
-        push("Horde / AI", lr(0.72, left, right));
+        push("AI", lr(0.72, left, right));
 
         // Materials: nodos de material | (preview en esfera / código WGSL).
         let left = b.leaf(E::NodeEditor);
@@ -466,7 +466,7 @@ mod tests {
         "WorldGen",
         "Terrain",
         "Population",
-        "Horde / AI",
+        "AI",
         "Materials",
         "Animation",
         "Play",

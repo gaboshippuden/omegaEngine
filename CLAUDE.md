@@ -1,6 +1,6 @@
 # omegaEngine
 
-Motor procedural **genérico** en Rust, desde cero, para varios proyectos (el primero, un juego de zombies, es solo el proyecto de referencia; ver spec §1.1). La especificación completa y vinculante está en
+Motor procedural **genérico** en Rust, desde cero, con editor de proyectos tipo Unity/Godot: el usuario construye sus juegos como proyectos independientes, con la lógica en Rust y recarga en caliente (ADR 0008). El juego de zombies es solo el primer proyecto del usuario (spec §1.1). La especificación completa y vinculante está en
 [docs/ENGINE_SPEC.md](docs/ENGINE_SPEC.md): **léela entera al empezar cada sesión**.
 
 ## Estado
@@ -10,7 +10,8 @@ Motor procedural **genérico** en Rust, desde cero, para varios proyectos (el pr
 - M2 — Núcleo: **cerrado** (2026-12-07, CI en verde).
 - M3 — Terreno: **cerrado** (2026-12-07, CI en verde).
 - M4 — Ediciones y guardado: **cerrado** (2026-12-07, CI en verde).
-- **Hito activo: M5** (ver sección 10 de la spec).
+- Hoja de ruta reordenada el 2026-12-07 (ADR 0008).
+- **Hito activo: M5 — Proyectos y escenas** (ver sección 10 de la spec).
 
 ## Recordatorios clave (resumen; la spec manda)
 
