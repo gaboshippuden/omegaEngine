@@ -6,9 +6,11 @@ use egui_winit::winit::window::Window;
 use omega_render::{Frame, Gpu, wgpu};
 
 /// Salida de un pase de egui lista para pintar con [`EguiIntegration::paint`].
+///
+/// Se puede descartar sin pintar (p. ej. si se salta el frame): los cambios de texturas se
+/// guardan en la integración y se aplican en el siguiente `paint`.
 pub struct EguiOutput {
     paint_jobs: Vec<egui::ClippedPrimitive>,
-    textures_delta: egui::TexturesDelta,
     pixels_per_point: f32,
 }
 
@@ -17,6 +19,15 @@ pub struct EguiIntegration {
     ctx: egui::Context,
     state: egui_winit::State,
     renderer: Renderer,
+    /// Cambios de texturas de egui aún no subidos a la GPU.
+    pending_textures: egui::TexturesDelta,
+}
+
+impl Drop for EguiIntegration {
+    fn drop(&mut self) {
+        // egui comprueba en debug que ningún delta se descarte sin aplicar.
+        self.pending_textures.clear();
+    }
 }
 
 impl EguiIntegration {
@@ -40,6 +51,7 @@ impl EguiIntegration {
             ctx,
             state,
             renderer,
+            pending_textures: egui::TexturesDelta::default(),
         }
     }
 
@@ -59,17 +71,20 @@ impl EguiIntegration {
     pub fn run(&mut self, window: &Window, ui: impl FnMut(&egui::Context)) -> EguiOutput {
         omega_core::profile_function!();
         let raw_input = self.state.take_egui_input(window);
-        let full_output = self.ctx.run_pass(raw_input, ui);
+        let mut full_output = self.ctx.run_pass(raw_input, ui);
+        self.pending_textures
+            .append(std::mem::take(&mut full_output.textures_delta));
         self.state
-            .handle_platform_output(window, full_output.platform_output);
+            .handle_platform_output(window, std::mem::take(&mut full_output.platform_output));
         let paint_jobs = {
             omega_core::profile_scope!("egui_tessellate");
-            self.ctx
-                .tessellate(full_output.shapes, full_output.pixels_per_point)
+            self.ctx.tessellate(
+                std::mem::take(&mut full_output.shapes),
+                full_output.pixels_per_point,
+            )
         };
         EguiOutput {
             paint_jobs,
-            textures_delta: full_output.textures_delta,
             pixels_per_point: full_output.pixels_per_point,
         }
     }
@@ -86,9 +101,9 @@ impl EguiIntegration {
         omega_core::profile_function!();
         let EguiOutput {
             paint_jobs,
-            textures_delta,
             pixels_per_point,
         } = output;
+        let mut textures_delta = std::mem::take(&mut self.pending_textures);
         let (width, height) = frame.size();
         let screen = ScreenDescriptor {
             size_in_pixels: [width, height],
@@ -131,6 +146,8 @@ impl EguiIntegration {
         for id in &textures_delta.free {
             self.renderer.free_texture(id);
         }
+        // Todo aplicado; egui comprueba en debug que no se descarten deltas pendientes.
+        textures_delta.clear();
     }
 
     /// Registra una textura propia (p. ej. un [`omega_render::RenderTarget`]) para mostrarla
