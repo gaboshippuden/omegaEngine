@@ -99,6 +99,33 @@ impl WorldGenState {
     }
 }
 
+/// Campo de texto para una semilla `u64` exacta (un `DragValue` pasa por `f64` y redondea
+/// semillas grandes). Aplica al pulsar Intro o perder el foco; `true` si cambió.
+pub fn seed_edit(ui: &mut egui::Ui, id_salt: &str, seed: &mut u64) -> bool {
+    let id = ui.scope_id().with(("seed_edit", id_salt));
+    // Texto en edición y semilla que mostraba al empezar (solo mientras tiene foco).
+    let (mut text, original) = ui
+        .data_mut(|d| d.get_temp::<(String, u64)>(id))
+        .unwrap_or_else(|| (seed.to_string(), *seed));
+    let response = ui.add(egui::TextEdit::singleline(&mut text).desired_width(175.0));
+    let mut changed = false;
+    if response.lost_focus() {
+        // Solo si el usuario tecleó otra semilla: si la semilla cambió por otro lado
+        // (p. ej. botón "Aleatoria") mientras tenía foco, no se pisa.
+        if let Ok(value) = text.trim().parse::<u64>()
+            && value != original
+            && value != *seed
+        {
+            *seed = value;
+            changed = true;
+        }
+        ui.data_mut(|d| d.remove::<(String, u64)>(id));
+    } else if response.has_focus() {
+        ui.data_mut(|d| d.insert_temp(id, (text, original)));
+    }
+    changed
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

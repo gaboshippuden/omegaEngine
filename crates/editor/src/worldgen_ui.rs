@@ -629,7 +629,7 @@ impl WorldGenEditor {
         ui.horizontal(|ui| {
             ui.label("Semilla");
             let mut seed = state.seed();
-            if ui.add(egui::DragValue::new(&mut seed)).changed() && seed != state.seed() {
+            if crate::worldgen::seed_edit(ui, "worldgen_ui", &mut seed) {
                 state.set_seed(seed);
                 changed = true;
             }

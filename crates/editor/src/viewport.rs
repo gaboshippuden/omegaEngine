@@ -17,7 +17,7 @@ pub mod grid;
 use std::collections::BTreeMap;
 
 use egui::{Color32, PointerButton, Rect, Sense, pos2};
-use omega_core::math::Vec3;
+use omega_core::math::{DVec3, Vec3};
 use omega_editor_ui::EguiIntegration;
 use omega_render::{Gpu, RenderTarget, wgpu};
 
@@ -131,6 +131,17 @@ impl ViewportHost {
             .values()
             .find(|v| v.seen || v.gpu.is_some())
             .map(|v| &v.camera)
+    }
+
+    /// Mueve el objetivo de todas las cámaras a `target` (conservan orientación y distancia)
+    /// y el de las cámaras nuevas.
+    #[allow(clippy::cast_possible_truncation)] // posiciones del editor en f32
+    pub fn jump_to(&mut self, target: DVec3) {
+        let t = target.as_vec3();
+        self.default_camera.target = t;
+        for viewport in self.viewports.values_mut() {
+            viewport.camera.target = t;
+        }
     }
 
     /// Cámara de un área, si ya se pintó alguna vez.

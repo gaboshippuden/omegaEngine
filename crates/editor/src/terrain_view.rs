@@ -19,6 +19,7 @@ use omega_render::{
 use omega_terrain::{LodParams, mesh_chunk, select_chunks};
 use omega_world::{ChunkPipeline, PipelineError, StreamEvent, StreamParams, StreamStats, Streamer};
 
+use crate::map2d::surface_height;
 use crate::viewport::ViewportCamera;
 use crate::worldgen::WorldGenState;
 
@@ -269,25 +270,11 @@ fn relative_view_proj(camera: &ViewportCamera, aspect: f32) -> (DVec3, Mat4) {
     (origin, local.view_projection(aspect))
 }
 
-/// Altura de la superficie en `(x, z)` buscando de arriba abajo (primer sólido), si la hay
-/// dentro de `[y_min, y_max]`.
-#[must_use]
-pub fn surface_height(field: &dyn DensityField, x: f64, z: f64, lod: &LodParams) -> Option<f64> {
-    let mut y = lod.y_max;
-    while y >= lod.y_min {
-        if field.sample(DVec3::new(x, y, z)).density > 0.0 {
-            return Some(y);
-        }
-        y -= 2.0;
-    }
-    None
-}
-
 /// Coloca la cámara sobre el terreno en `(x, z)` mirando hacia abajo en diagonal.
 pub fn place_camera_above(camera: &mut ViewportCamera, worldgen: &WorldGenState, x: f64, z: f64) {
     let ground = worldgen
         .compiled()
-        .and_then(|f| surface_height(f.as_ref(), x, z, &editor_lod_params()))
+        .and_then(|f| surface_height(f.as_ref(), x, z))
         .unwrap_or(0.0);
     #[allow(clippy::cast_possible_truncation)]
     {
@@ -318,7 +305,7 @@ mod tests {
     fn default_graph_has_surface_near_origin() {
         let state = WorldGenState::new().expect("grafo por defecto");
         let field = state.compiled().expect("compilado");
-        let h = surface_height(field.as_ref(), 0.0, 0.0, &editor_lod_params());
+        let h = surface_height(field.as_ref(), 0.0, 0.0);
         assert!(h.is_some());
     }
 }

@@ -1,15 +1,20 @@
 //! Binario del editor: shell estilo Blender (áreas, workspaces) sobre egui + wgpu.
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use omega_core::math::DVec3;
 use omega_editor::area::EditorType;
 use omega_editor::layout::{self, LAYOUT_FILE_NAME};
+use omega_editor::map2d::{Map2d, surface_height};
 use omega_editor::scene::EditorScene;
+use omega_editor::seeds::SeedBrowser;
 use omega_editor::shell::{EditorShell, SaveRequest};
 use omega_editor::terrain_view::{TerrainView, place_camera_above};
 use omega_editor::viewport::{ViewportCamera, ViewportHost};
 use omega_editor::worldgen::WorldGenState;
+use omega_editor::worldgen_ui::WorldGenEditor;
 use omega_editor::{AreaId, EditorHost, FrameStats};
 use omega_editor_ui::{DEFAULT_THEME_PATH, EguiIntegration, Theme};
 use omega_jobs::JobSystem;
@@ -32,13 +37,30 @@ struct Running {
     jobs: Option<Arc<JobSystem>>,
     /// Grafo de generación y semilla compartidos (viewport, nodos, mapa, semillas).
     worldgen: Option<WorldGenState>,
+    tools: WorldTools,
     frame_secs: f32,
 }
 
-/// Une el viewport (GPU) y la escena (ECS) bajo el contrato [`EditorHost`] del shell.
+/// Editores de generación de mundo (estado de UI por área).
+#[derive(Default)]
+struct WorldTools {
+    nodes: WorldGenEditor,
+    maps: BTreeMap<AreaId, Map2d>,
+    seeds: BTreeMap<AreaId, SeedBrowser>,
+    /// Semilla vista en el último frame (al cambiar se recoloca la cámara sobre el suelo).
+    last_seed: Option<u64>,
+    /// Destino pedido desde un mapa (se aplica a las cámaras tras el pase de UI).
+    jump: Option<DVec3>,
+}
+
+/// Une viewport (GPU), escena (ECS) y generación de mundo bajo el contrato
+/// [`EditorHost`] del shell.
 struct Host<'a> {
     viewport: &'a mut ViewportHost,
     scene: &'a mut EditorScene,
+    worldgen: Option<&'a mut WorldGenState>,
+    jobs: Option<&'a JobSystem>,
+    tools: &'a mut WorldTools,
 }
 
 impl EditorHost for Host<'_> {
@@ -49,12 +71,38 @@ impl EditorHost for Host<'_> {
     fn editor_area(
         &mut self,
         ui: &mut omega_editor_ui::egui::Ui,
-        _area: AreaId,
+        area: AreaId,
         editor: EditorType,
     ) -> bool {
         match editor {
             EditorType::Outliner => self.scene.outliner_ui(ui),
             EditorType::Properties => self.scene.properties_ui(ui),
+            EditorType::NodeEditor => {
+                let Some(worldgen) = self.worldgen.as_deref_mut() else {
+                    return false;
+                };
+                self.tools.nodes.ui(ui, worldgen);
+            }
+            EditorType::Map2d => {
+                let (Some(worldgen), Some(jobs)) = (self.worldgen.as_deref(), self.jobs) else {
+                    return false;
+                };
+                let map = self.tools.maps.entry(area).or_default();
+                map.set_marker(self.viewport.primary_camera().map(|c| c.eye().as_dvec3()));
+                if let Some(target) = map.ui(ui, worldgen, jobs) {
+                    self.tools.jump = Some(target);
+                }
+            }
+            EditorType::SeedBrowser => {
+                let (Some(worldgen), Some(jobs)) = (self.worldgen.as_deref_mut(), self.jobs) else {
+                    return false;
+                };
+                self.tools
+                    .seeds
+                    .entry(area)
+                    .or_default()
+                    .ui(ui, worldgen, jobs);
+            }
             _ => return false,
         }
         true
@@ -144,6 +192,7 @@ impl App for EditorApp {
             scene: EditorScene::new(),
             jobs,
             worldgen,
+            tools: WorldTools::default(),
             frame_secs: 1.0 / 60.0,
         });
         Ok(())
@@ -190,6 +239,9 @@ impl App for EditorApp {
             host,
             shell,
             scene,
+            worldgen,
+            jobs,
+            tools,
             ..
         } = r;
         let output = egui.run(ctx.window, |ui_ctx| {
@@ -197,6 +249,9 @@ impl App for EditorApp {
             let mut editor_host = Host {
                 viewport: host,
                 scene,
+                worldgen: worldgen.as_mut(),
+                jobs: jobs.as_deref(),
+                tools,
             };
             shell.ui(ui_ctx, &mut editor_host, &stats);
         });
@@ -204,7 +259,24 @@ impl App for EditorApp {
             shell.set_message(msg);
         }
 
-        if let (Some(terrain), Some(worldgen)) = (host.terrain_mut(), r.worldgen.as_ref()) {
+        if let Some(target) = tools.jump.take() {
+            host.jump_to(target);
+        }
+        if let Some(worldgen) = worldgen.as_ref() {
+            let seed = worldgen.seed();
+            if tools.last_seed.is_some_and(|s| s != seed) {
+                // El suelo cambia bajo la cámara: subirla para no quedar enterrada.
+                if let Some(eye) = host.primary_camera().map(|c| c.target.as_dvec3()) {
+                    let ground = worldgen
+                        .compiled()
+                        .and_then(|f| surface_height(f.as_ref(), eye.x, eye.z))
+                        .unwrap_or(eye.y);
+                    host.jump_to(DVec3::new(eye.x, ground, eye.z));
+                }
+            }
+            tools.last_seed = Some(seed);
+        }
+        if let (Some(terrain), Some(worldgen)) = (host.terrain_mut(), worldgen.as_ref()) {
             terrain.sync(worldgen);
         }
         if let Some(mut frame) = gpu.begin_frame()? {

@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
-use egui::{Color32, DragValue, TextureHandle, TextureOptions, Vec2};
+use egui::{Color32, TextureHandle, TextureOptions, Vec2};
 use omega_jobs::{JobHandle, JobSystem, Priority};
 use omega_procgen::DensityGraph;
 use omega_procgen::rng::SplitMix64;
@@ -261,7 +261,7 @@ impl SeedBrowser {
         ui.horizontal_wrapped(|ui| {
             ui.label("Semilla");
             let mut seed = state.seed();
-            if ui.add(DragValue::new(&mut seed).speed(1.0)).changed() {
+            if crate::worldgen::seed_edit(ui, "seeds", &mut seed) {
                 state.set_seed(seed);
             }
             if ui.button("Aleatoria").clicked() {
@@ -338,7 +338,11 @@ impl SeedBrowser {
             for (i, (col, slot)) in cols.iter_mut().zip(self.compare.iter_mut()).enumerate() {
                 col.horizontal(|ui| {
                     ui.label(if i == 0 { "A" } else { "B" });
-                    ui.add(DragValue::new(&mut slot.seed).speed(1.0));
+                    crate::worldgen::seed_edit(
+                        ui,
+                        if i == 0 { "cmp_a" } else { "cmp_b" },
+                        &mut slot.seed,
+                    );
                 });
                 if let Some(tex) = &slot.texture {
                     col.add(egui::Image::new((tex.id(), size)));
