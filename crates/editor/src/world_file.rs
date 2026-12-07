@@ -1,4 +1,4 @@
-//! Puente entre [`WorldGenState`] y los saves `.omegaworld` (`omega_world::save`).
+//! Puente entre [`WorldGenState`] y los saves `.oef` (omegaEngine file) (`omega_world::save`).
 
 use omega_procgen::DensityGraph;
 use omega_terrain::EditLog;

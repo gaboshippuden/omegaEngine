@@ -204,7 +204,7 @@ fn run_file_request(
     use omega_world::save::{SAVE_EXTENSION, load_from, save_to};
     let dialog = || {
         rfd::FileDialog::new()
-            .add_filter("Mundo de omegaEngine", &[SAVE_EXTENSION])
+            .add_filter("omegaEngine file (.oef)", &[SAVE_EXTENSION])
             .set_file_name(format!("mundo.{SAVE_EXTENSION}"))
     };
     match request {

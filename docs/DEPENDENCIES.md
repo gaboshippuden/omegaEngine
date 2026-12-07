@@ -27,7 +27,7 @@ dependencias sin usar); al empezar a usar una de la tabla "Previstas" se mueve a
 | `syn` | 2 (feature `full`) | `omega_reflect_derive` | Parseo del `#[derive(Reflect)]`. Fuera de la lista §4: aprobado por el usuario el 2026-12-07. |
 | `quote` | 1 | `omega_reflect_derive` | Generación de código del derive. Aprobado 2026-12-07. |
 | `proc-macro2` | 1 | `omega_reflect_derive` | Tokens del derive. Aprobado 2026-12-07. |
-| `bincode` | =2.0.1 (sin features por defecto; `serde`, `std`) | `omega_world::save` | Cuerpo de los saves `.omegaworld`. Fijada a 2.0.1: la 3.0.0 está sin revisar. |
+| `bincode` | =2.0.1 (sin features por defecto; `serde`, `std`) | `omega_world::save` | Cuerpo de los saves `.oef` (omegaEngine file). Fijada a 2.0.1: la 3.0.0 está sin revisar. |
 | `lz4_flex` | 0.14 | `omega_world::save` | Compresión de saves (tamaño antepuesto, comprobado antes de descomprimir). |
 | `rfd` | 0.18 | `apps/editor` | Diálogos Abrir/Guardar mundo. |
 

@@ -1,6 +1,6 @@
 //! Guardado del mundo (spec §7.11): semilla + generador + deltas.
 //!
-//! Formato `.omegaworld`:
+//! Formato `.oef` (omegaEngine file):
 //!
 //! ```text
 //! [4]  magia "OMWS"
@@ -21,7 +21,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 /// Extensión de los saves de mundo.
-pub const SAVE_EXTENSION: &str = "omegaworld";
+pub const SAVE_EXTENSION: &str = "oef";
 /// Primeros bytes de un save.
 pub const MAGIC: [u8; 4] = *b"OMWS";
 /// Versión actual del formato.
