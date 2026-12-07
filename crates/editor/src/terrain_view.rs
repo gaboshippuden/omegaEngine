@@ -77,7 +77,8 @@ pub fn editor_lod_params() -> LodParams {
     LodParams {
         max_lod: 6,
         lod0_radius_chunks: 2.0,
-        y_min: -256.0,
+        // Sin cuevas no hay nada que ver muy por debajo de la llanura.
+        y_min: -64.0,
         y_max: 512.0,
     }
 }

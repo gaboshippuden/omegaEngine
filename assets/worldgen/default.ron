@@ -1,18 +1,16 @@
 // Grafo de densidad por defecto de omegaEngine (omega_procgen::graph::DensityGraph).
 //
 // Unidades: metros. Densidad > 0 = sólido. La densidad es aproximadamente la profundidad
-// vertical bajo la superficie (YGradient), recortada por las cuevas.
+// vertical bajo la superficie (YGradient). Sin cuevas de momento: el subsuelo es sólido
+// uniforme y sus chunks no generan malla (se pueden añadir cuevas como nodos más adelante).
 //
 // Estructura:
 //   - Warp 2D (nodos 1-2) desplaza el plano (x, z) para romper la forma de la rejilla.
 //   - Llanuras onduladas: fBm 2D (3-4), unos -8..20 m.
 //   - Montañas: máscara de baja frecuencia (5-6) por ridged 2D afilado con una curva (7-10),
 //     hasta ~260 m sobre la llanura.
-//   - Los nodos Coarse (27, 28) evalúan altura y cuevas en rejillas de 2 m y 4 m e
-//     interpolan: mismo aspecto, muchas menos evaluaciones de ruido.
-//   - Cuevas "espagueti" (13-21): túneles donde dos ruidos 3D están cerca de cero a la vez.
-//     No llegan a menos de 4 m de la superficie vertical (24-25) ni a más de ~140 m de
-//     profundidad (22-23).
+//   - El nodo Coarse (27) evalúa la altura en una rejilla de 2 m e interpola: mismo aspecto,
+//     muchas menos evaluaciones de ruido.
 //
 // Materiales (índices de paleta del proyecto; el motor no fija colores):
 //   1 roca, 2 hierba, 3 tierra, 4 arena, 5 nieve, 6 hierba de bosque, 7 grava,
@@ -40,31 +38,8 @@
         // Altura evaluada en una rejilla de 2 m e interpolada (bilineal: no depende de y).
         (id: 27, op: Coarse(input: 11, cell: 2.0)),
         (id: 12, op: YGradient(height: 27)),
-
-        // --- Cuevas espagueti ---
-        (id: 13, op: PosY),
-        (id: 14, op: Affine(input: 13, scale: 1.6, offset: 0.0)),
-        (id: 15, op: Fractal(fractal: Fbm, noise: OpenSimplex3D, seed: 10, frequency: 0.012, octaves: 2, coords: (y: Some(14)))),
-        (id: 16, op: Fractal(fractal: Fbm, noise: OpenSimplex3D, seed: 11, frequency: 0.012, octaves: 2, coords: (y: Some(14)))),
-        (id: 17, op: Abs(15)),
-        (id: 18, op: Abs(16)),
-        (id: 19, op: Max(17, 18)),
-        // Campo de cuevas en rejilla de 4 m, interpolado (trilineal).
-        (id: 28, op: Coarse(input: 19, cell: 4.0)),
-        (id: 20, op: Affine(input: 28, scale: 90.0, offset: -6.3)),
-        (id: 21, op: Clamp(input: 20, min: -8.0, max: 8.0)),
-
-        // Sin cuevas por debajo de ~140 m de profundidad.
-        (id: 22, op: Affine(input: 12, scale: 1.0, offset: -140.0)),
-        (id: 23, op: Max(21, 22)),
-        // Ni a menos de 4 m de la superficie.
-        (id: 24, op: Affine(input: 12, scale: -1.0, offset: 4.0)),
-        (id: 25, op: Max(23, 24)),
-
-        // --- Salida: terreno menos cuevas ---
-        (id: 26, op: Min(12, 25)),
     ],
-    output: 26,
+    output: 12,
     material: (
         default: 1,
         depth: Some(12),

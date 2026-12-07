@@ -162,8 +162,16 @@ fn default_graph_loads_and_compiles() {
     let g = default_graph();
     let c = compiled(1);
     assert!(c.instruction_count() <= g.nodes.len());
-    assert!(c.guard_count() >= 2, "guardas: {}", c.guard_count());
     assert!(c.biomes().is_some());
+}
+
+#[test]
+fn caves_example_compiles_with_guards() {
+    // Las cuevas (Min/Max con rama decidida) son lo que activa las guardas.
+    let g = DensityGraph::from_ron(include_str!("../../../../assets/worldgen/with_caves.ron"))
+        .unwrap_or_else(|e| panic!("{e}"));
+    let c = g.compile(1).unwrap_or_else(|e| panic!("{e}"));
+    assert!(c.guard_count() >= 2, "guardas: {}", c.guard_count());
 }
 
 #[test]
@@ -259,10 +267,11 @@ fn terrain_is_sane() {
 }
 
 #[test]
-fn has_caves_and_mountains() {
+fn solid_underground_and_mountains() {
+    // El grafo por defecto no tiene cuevas: bajo la llanura todo es sólido.
     let c = compiled(3);
     let mut r = SplitMix64::new(9);
-    let mut cave_air = 0;
+    let mut underground_air = 0;
     let mut max_h: f64 = f64::NEG_INFINITY;
     for _ in 0..20_000 {
         let p = DVec3::new(
@@ -271,19 +280,18 @@ fn has_caves_and_mountains() {
             r.range_f64(-4e3, 4e3),
         );
         if c.density(p) < 0.0 {
-            cave_air += 1;
+            underground_air += 1;
         }
     }
     for i in 0..400 {
         for j in 0..400 {
             let (x, z) = (f64::from(i) * 25.0 - 5e3, f64::from(j) * 25.0 - 5e3);
-            // La densidad en y = 0 es aprox. la altura (antes de cuevas).
+            // La densidad en y = 0 es aprox. la altura.
             let h = c.density(DVec3::new(x, 0.0, z));
             max_h = max_h.max(h);
         }
     }
-    let frac = f64::from(cave_air) / 20_000.0;
-    assert!(frac > 0.01 && frac < 0.25, "fracción de cueva {frac}");
+    assert_eq!(underground_air, 0, "aire bajo tierra sin cuevas");
     assert!(max_h > 120.0, "montaña más alta {max_h}");
 }
 
