@@ -142,9 +142,15 @@ impl GridPipeline {
         bindings: &GridBindings,
         target: &RenderTarget,
         camera: &ViewportCamera,
-        background: wgpu::Color,
+        background: Option<wgpu::Color>,
     ) {
         omega_core::profile_function!();
+        // `None`: el target ya tiene contenido (p. ej. terreno) y el grid se compone encima
+        // con test de profundidad.
+        let (color_load, depth_load) = match background {
+            Some(color) => (wgpu::LoadOp::Clear(color), wgpu::LoadOp::Clear(1.0)),
+            None => (wgpu::LoadOp::Load, wgpu::LoadOp::Load),
+        };
         queue.write_buffer(&bindings.buffer, 0, &grid_uniforms(camera, target.aspect()));
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("viewport_grid"),
@@ -153,14 +159,14 @@ impl GridPipeline {
                 depth_slice: None,
                 resolve_target: None,
                 ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(background),
+                    load: color_load,
                     store: wgpu::StoreOp::Store,
                 },
             })],
             depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                 view: target.depth_view(),
                 depth_ops: Some(wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(1.0),
+                    load: depth_load,
                     store: wgpu::StoreOp::Store,
                 }),
                 stencil_ops: None,
@@ -171,6 +177,35 @@ impl GridPipeline {
         pass.set_bind_group(0, &bindings.bind_group, &[]);
         pass.draw(0..3, 0..1);
     }
+}
+
+/// Limpia color y profundidad de `target`.
+pub fn clear_target(
+    encoder: &mut wgpu::CommandEncoder,
+    target: &RenderTarget,
+    background: wgpu::Color,
+) {
+    let _pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        label: Some("viewport_clear"),
+        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+            view: target.color_view(),
+            depth_slice: None,
+            resolve_target: None,
+            ops: wgpu::Operations {
+                load: wgpu::LoadOp::Clear(background),
+                store: wgpu::StoreOp::Store,
+            },
+        })],
+        depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+            view: target.depth_view(),
+            depth_ops: Some(wgpu::Operations {
+                load: wgpu::LoadOp::Clear(1.0),
+                store: wgpu::StoreOp::Store,
+            }),
+            stencil_ops: None,
+        }),
+        ..Default::default()
+    });
 }
 
 #[cfg(test)]

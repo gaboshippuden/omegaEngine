@@ -110,7 +110,7 @@ impl Default for TerrainLighting {
     fn default() -> Self {
         Self {
             sun_direction: Vec3::new(0.4, 0.8, 0.3),
-            sun_color: Vec3::new(1.0, 0.95, 0.85) * 2.2,
+            sun_color: Vec3::new(1.0, 0.95, 0.85) * 1.6,
             sky_ambient: Vec3::new(0.28, 0.33, 0.42),
             ground_ambient_factor: 0.35,
             fog_color: Vec3::new(0.55, 0.62, 0.72),
@@ -327,7 +327,7 @@ impl TerrainRenderer {
             label: Some("terrain_frame"),
             entries: &[
                 uniform_entry(0, both, true, FRAME_UNIFORM_SIZE),
-                uniform_entry(1, wgpu::ShaderStages::FRAGMENT, false, PALETTE_SIZE),
+                uniform_entry(1, wgpu::ShaderStages::VERTEX, false, PALETTE_SIZE),
             ],
         });
         let chunk_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {

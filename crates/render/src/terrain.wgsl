@@ -56,7 +56,10 @@ struct VsOut {
     @location(0) rel: vec3<f32>,
     @location(1) normal: vec3<f32>,
     @location(2) pattern: vec3<f32>,
-    @location(3) @interpolate(flat) material: u32,
+    // Colores del material interpolados entre vértices: suaviza las fronteras entre
+    // materiales (con `flat` cada triángulo tomaba un material y salía un damero).
+    @location(3) top: vec3<f32>,
+    @location(4) side: vec3<f32>,
 };
 
 @vertex
@@ -67,7 +70,9 @@ fn vs_main(in: VsIn) -> VsOut {
     out.rel = rel;
     out.normal = in.normal;
     out.pattern = in.position + chunk.wrapped.xyz;
-    out.material = min(in.material, MAX_MATERIAL);
+    let m = min(in.material, MAX_MATERIAL);
+    out.top = palette.colors[m * 2u].rgb;
+    out.side = palette.colors[m * 2u + 1u].rgb;
     return out;
 }
 
@@ -103,6 +108,16 @@ fn pattern_noise(p: vec2<f32>, plane: i32) -> f32 {
     return value_noise(p, 2.0, plane) * 0.6 + value_noise(p, 16.0, plane + 3) * 0.4;
 }
 
+// Aproximación ACES (Narkowicz 2015): evita quemar a blanco con sol intenso.
+fn tonemap(c: vec3<f32>) -> vec3<f32> {
+    let a = 2.51;
+    let b = 0.03;
+    let cc = 2.43;
+    let d = 0.59;
+    let e = 0.14;
+    return clamp((c * (a * c + b)) / (c * (cc * c + d) + e), vec3<f32>(0.0), vec3<f32>(1.0));
+}
+
 fn srgb_encode(c: vec3<f32>) -> vec3<f32> {
     let x = clamp(c, vec3<f32>(0.0), vec3<f32>(1.0));
     let lo = x * 12.92;
@@ -118,8 +133,8 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     var w = pow(abs(n), vec3<f32>(frame.params.x));
     w = w / max(w.x + w.y + w.z, 1e-5);
 
-    let top = palette.colors[in.material * 2u].rgb;
-    let side = palette.colors[in.material * 2u + 1u].rgb;
+    let top = in.top;
+    let side = in.side;
     let up = w.y * smoothstep(0.05, 0.4, n.y);
     let base = mix(side, top, up);
 
@@ -137,5 +152,5 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let fog = 1.0 - exp(-fog_d * fog_d);
     color = mix(color, frame.fog_color.rgb, fog);
 
-    return vec4<f32>(srgb_encode(color), 1.0);
+    return vec4<f32>(srgb_encode(tonemap(color)), 1.0);
 }

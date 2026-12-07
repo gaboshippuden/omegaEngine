@@ -7,7 +7,9 @@ use omega_editor::area::EditorType;
 use omega_editor::layout::{self, LAYOUT_FILE_NAME};
 use omega_editor::scene::EditorScene;
 use omega_editor::shell::{EditorShell, SaveRequest};
-use omega_editor::viewport::ViewportHost;
+use omega_editor::terrain_view::{TerrainView, place_camera_above};
+use omega_editor::viewport::{ViewportCamera, ViewportHost};
+use omega_editor::worldgen::WorldGenState;
 use omega_editor::{AreaId, EditorHost, FrameStats};
 use omega_editor_ui::{DEFAULT_THEME_PATH, EguiIntegration, Theme};
 use omega_jobs::JobSystem;
@@ -27,7 +29,9 @@ struct Running {
     shell: EditorShell,
     scene: EditorScene,
     /// Pool de trabajo largo; `None` si no se pudo crear (el editor sigue funcionando).
-    jobs: Option<JobSystem>,
+    jobs: Option<Arc<JobSystem>>,
+    /// Grafo de generación y semilla compartidos (viewport, nodos, mapa, semillas).
+    worldgen: Option<WorldGenState>,
     frame_secs: f32,
 }
 
@@ -103,7 +107,7 @@ impl App for EditorApp {
         let egui = EguiIntegration::new(&window, &gpu);
         let theme = Theme::load_or_default(std::path::Path::new(DEFAULT_THEME_PATH));
         theme.apply(egui.context());
-        let host = ViewportHost::new(theme.viewport_bg);
+        let mut host = ViewportHost::new(theme.viewport_bg);
 
         let (workspaces, warning) = layout::load_or_default(&self.layout_path);
         let mut shell = EditorShell::new(workspaces);
@@ -112,12 +116,26 @@ impl App for EditorApp {
             shell.set_message(w);
         }
         let jobs = match JobSystem::new(0) {
-            Ok(j) => Some(j),
+            Ok(j) => Some(Arc::new(j)),
             Err(e) => {
                 tracing::error!(error = %e, "no se pudo crear el job system");
                 None
             }
         };
+        let worldgen = match WorldGenState::new() {
+            Ok(w) => Some(w),
+            Err(e) => {
+                tracing::error!(error = %e, "grafo de generación por defecto inválido");
+                shell.set_message(format!("WorldGen: {e}"));
+                None
+            }
+        };
+        if let (Some(jobs), Some(worldgen)) = (&jobs, &worldgen) {
+            let mut camera = ViewportCamera::default();
+            place_camera_above(&mut camera, worldgen, 0.0, 0.0);
+            host.set_default_camera(camera);
+            host.set_terrain(TerrainView::new(Arc::clone(jobs)));
+        }
         self.running = Some(Running {
             gpu,
             egui,
@@ -125,6 +143,7 @@ impl App for EditorApp {
             shell,
             scene: EditorScene::new(),
             jobs,
+            worldgen,
             frame_secs: 1.0 / 60.0,
         });
         Ok(())
@@ -159,10 +178,10 @@ impl App for EditorApp {
                 0.0
             },
             frame_ms: r.frame_secs * 1000.0,
-            seed: 0,
+            seed: r.worldgen.as_ref().map_or(0, WorldGenState::seed),
             entities: r.scene.entity_count(),
-            jobs_queued: r.jobs.as_ref().map_or(0, JobSystem::queued),
-            jobs_running: r.jobs.as_ref().map_or(0, JobSystem::running),
+            jobs_queued: r.jobs.as_deref().map_or(0, JobSystem::queued),
+            jobs_running: r.jobs.as_deref().map_or(0, JobSystem::running),
         };
 
         let Running {
@@ -185,6 +204,9 @@ impl App for EditorApp {
             shell.set_message(msg);
         }
 
+        if let (Some(terrain), Some(worldgen)) = (host.terrain_mut(), r.worldgen.as_ref()) {
+            terrain.sync(worldgen);
+        }
         if let Some(mut frame) = gpu.begin_frame()? {
             host.render(gpu, &mut frame.encoder, egui);
             egui.paint(gpu, &mut frame, output, Some(wgpu::Color::BLACK));

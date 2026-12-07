@@ -21,6 +21,7 @@ use omega_core::math::Vec3;
 use omega_editor_ui::EguiIntegration;
 use omega_render::{Gpu, RenderTarget, wgpu};
 
+use crate::terrain_view::TerrainView;
 use crate::{AreaId, EditorHost};
 pub use camera::ViewportCamera;
 use grid::{GridBindings, GridPipeline};
@@ -55,9 +56,9 @@ struct ViewportGpu {
 }
 
 impl Viewport {
-    fn new() -> Self {
+    fn new(camera: ViewportCamera) -> Self {
         Self {
-            camera: ViewportCamera::default(),
+            camera,
             fly_speed: FLY_SPEED,
             desired_size: (0, 0),
             seen: false,
@@ -70,6 +71,10 @@ impl Viewport {
 pub struct ViewportHost {
     viewports: BTreeMap<AreaId, Viewport>,
     grid: Option<GridPipeline>,
+    /// Cámara inicial de los viewports nuevos.
+    default_camera: ViewportCamera,
+    /// Terreno procedural (si la app lo activó).
+    terrain: Option<TerrainView>,
     /// Fondo en sRGB 8 bits (el target guarda valores gamma).
     background: [u8; 3],
 }
@@ -87,6 +92,8 @@ impl ViewportHost {
         Self {
             viewports: BTreeMap::new(),
             grid: None,
+            default_camera: ViewportCamera::default(),
+            terrain: None,
             background,
         }
     }
@@ -94,6 +101,36 @@ impl ViewportHost {
     /// Cambia el color de fondo (sRGB).
     pub fn set_background(&mut self, background: [u8; 3]) {
         self.background = background;
+    }
+
+    /// Cámara con la que nacen los viewports nuevos (los existentes no cambian).
+    pub fn set_default_camera(&mut self, camera: ViewportCamera) {
+        self.default_camera = camera;
+    }
+
+    /// Activa el terreno procedural en todos los viewports.
+    pub fn set_terrain(&mut self, terrain: TerrainView) {
+        self.terrain = Some(terrain);
+    }
+
+    /// Terreno procedural, si está activo.
+    #[must_use]
+    pub fn terrain(&self) -> Option<&TerrainView> {
+        self.terrain.as_ref()
+    }
+
+    /// Terreno procedural mutable, si está activo.
+    pub fn terrain_mut(&mut self) -> Option<&mut TerrainView> {
+        self.terrain.as_mut()
+    }
+
+    /// Cámara del viewport principal (el primero pintado en el último frame).
+    #[must_use]
+    pub fn primary_camera(&self) -> Option<&ViewportCamera> {
+        self.viewports
+            .values()
+            .find(|v| v.seen || v.gpu.is_some())
+            .map(|v| &v.camera)
     }
 
     /// Cámara de un área, si ya se pintó alguna vez.
@@ -107,7 +144,7 @@ impl ViewportHost {
         &mut self
             .viewports
             .entry(area)
-            .or_insert_with(Viewport::new)
+            .or_insert_with(|| Viewport::new(self.default_camera))
             .camera
     }
 
@@ -127,6 +164,12 @@ impl ViewportHost {
             .grid
             .get_or_insert_with(|| GridPipeline::new(gpu.device()));
         let background = gamma_color(self.background);
+        // El streaming sigue a la cámara del primer viewport visible.
+        if let Some(terrain) = &mut self.terrain
+            && let Some(camera) = self.viewports.values().find(|v| v.seen).map(|v| v.camera)
+        {
+            terrain.update(gpu, camera.eye().as_dvec3(), camera.forward().as_dvec3());
+        }
         for (area, viewport) in &mut self.viewports {
             let seen = std::mem::take(&mut viewport.seen);
             let (width, height) = viewport.desired_size;
@@ -164,14 +207,28 @@ impl ViewportHost {
                     })
                 }
             };
-            grid.draw(
-                gpu.queue(),
-                encoder,
-                &resources.bindings,
-                &resources.target,
-                &viewport.camera,
-                background,
-            );
+            match &mut self.terrain {
+                Some(terrain) if terrain.visible() => {
+                    grid::clear_target(encoder, &resources.target, terrain.sky_color());
+                    terrain.draw(encoder, &resources.target, &viewport.camera);
+                    grid.draw(
+                        gpu.queue(),
+                        encoder,
+                        &resources.bindings,
+                        &resources.target,
+                        &viewport.camera,
+                        None,
+                    );
+                }
+                _ => grid.draw(
+                    gpu.queue(),
+                    encoder,
+                    &resources.bindings,
+                    &resources.target,
+                    &viewport.camera,
+                    Some(background),
+                ),
+            }
         }
     }
 }
@@ -180,7 +237,11 @@ impl EditorHost for ViewportHost {
     fn viewport_3d(&mut self, ui: &mut egui::Ui, area: AreaId) {
         omega_core::profile_function!();
         let (rect, response) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
-        let viewport = self.viewports.entry(area).or_insert_with(Viewport::new);
+        let default_camera = self.default_camera;
+        let viewport = self
+            .viewports
+            .entry(area)
+            .or_insert_with(|| Viewport::new(default_camera));
         let pixels_per_point = ui.ctx().pixels_per_point();
         viewport.desired_size = (
             to_pixels(rect.width() * pixels_per_point),
@@ -197,6 +258,29 @@ impl EditorHost for ViewportHost {
         } else {
             let [r, g, b] = self.background;
             painter.rect_filled(rect, 0.0, Color32::from_rgb(r, g, b));
+        }
+        if let Some(terrain) = &self.terrain {
+            let eye = viewport.camera.eye();
+            let stats = terrain.stats();
+            let (chunks, tris) = terrain.gpu_counts();
+            let text = format!(
+                "x {:.0}  y {:.0}  z {:.0}  ·  {:.0} m/s
+chunks {chunks}  ·  {}k tris  ·  en vuelo {}  ·  cola {}",
+                eye.x,
+                eye.y,
+                eye.z,
+                viewport.fly_speed,
+                tris / 1000,
+                stats.in_flight,
+                stats.queued,
+            );
+            painter.text(
+                rect.left_top() + egui::vec2(8.0, 6.0),
+                egui::Align2::LEFT_TOP,
+                text,
+                egui::FontId::monospace(11.0),
+                Color32::from_black_alpha(200),
+            );
         }
     }
 }
