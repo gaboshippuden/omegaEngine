@@ -346,7 +346,7 @@ mod tests {
         let ran = Arc::new(AtomicBool::new(false));
         let ran2 = Arc::clone(&ran);
         let mut h = js.spawn(Priority::Normal, move |_| {
-            ran2.store(true, Ordering::SeqCst)
+            ran2.store(true, Ordering::SeqCst);
         });
         h.cancel();
         // Un handle soltado también cancela.
