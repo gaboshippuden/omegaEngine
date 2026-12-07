@@ -1,13 +1,15 @@
-//! La aplicación del editor completa (ventana, GPU, egui, shell, escena y herramientas).
+//! La aplicación del editor completa (ventana, GPU, egui, gestor de proyectos y sesión).
 //!
-//! El binario `apps/editor` solo inicializa el logging y llama a [`run`]. Que la app viva
-//! en este crate permite añadir el gestor de proyectos y la carga de la lógica de cada
-//! proyecto sin tocar el binario (ADR 0008).
+//! El binario `apps/editor` solo inicializa el logging y llama a [`run`]. Sin proyecto
+//! abierto se muestra el [`ProjectManager`]; al abrir uno se crea una [`Session`] con su
+//! shell (layout del proyecto), escena, mundo y herramientas, y al cerrarlo se descarta.
+//! GPU, egui, job system y viewports viven toda la ejecución (ADR 0008).
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use egui::{Button, Context};
 use omega_core::math::DVec3;
 use omega_editor_ui::{DEFAULT_THEME_PATH, EguiIntegration, Theme};
 use omega_jobs::JobSystem;
@@ -18,9 +20,10 @@ use omega_render::{Gpu, RenderError, wgpu};
 
 use crate::area::EditorType;
 use crate::history::EditorHistory;
-use crate::layout::{self, LAYOUT_FILE_NAME};
+use crate::layout;
 use crate::map2d::{Map2d, surface_height};
-use crate::project::{Project, RecentProjects};
+use crate::project::{PROJECT_EXTENSION, Project};
+use crate::project_manager::{ManagerAction, ProjectManager};
 use crate::scene::EditorScene;
 use crate::sculpt::{SculptTool, StrokeDone};
 use crate::seeds::SeedBrowser;
@@ -34,21 +37,8 @@ use crate::{AreaId, EditorHost, FrameStats};
 
 /// Suavizado exponencial del FPS mostrado en la barra de estado.
 const FPS_SMOOTHING: f32 = 0.1;
-
-/// Estado que existe una vez creada la ventana.
-struct Running {
-    gpu: Gpu,
-    egui: EguiIntegration,
-    host: ViewportHost,
-    shell: EditorShell,
-    scene: EditorScene,
-    /// Pool de trabajo largo; `None` si no se pudo crear (el editor sigue funcionando).
-    jobs: Option<Arc<JobSystem>>,
-    /// Grafo de generación y semilla compartidos (viewport, nodos, mapa, semillas).
-    worldgen: Option<WorldGenState>,
-    tools: WorldTools,
-    frame_secs: f32,
-}
+/// Título de la ventana sin proyecto.
+const BASE_TITLE: &str = "omegaEngine — Editor";
 
 /// Editores de generación de mundo (estado de UI por área).
 #[derive(Default)]
@@ -60,6 +50,8 @@ struct WorldTools {
     stroke: Option<StrokeDone>,
     /// Acción de archivo pedida desde el menú o un atajo (se ejecuta tras la UI).
     file_request: Option<FileRequest>,
+    /// Acción de proyecto pedida desde el menú Archivo (se ejecuta tras la UI).
+    project_request: Option<ProjectRequest>,
     /// Archivo del mundo abierto (para "Guardar").
     world_path: Option<PathBuf>,
     maps: BTreeMap<AreaId, Map2d>,
@@ -79,6 +71,17 @@ enum FileRequest {
     SaveAs,
 }
 
+/// Acciones del menú Archivo sobre proyectos.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ProjectRequest {
+    /// Volver al gestor para crear uno nuevo.
+    New,
+    /// Elegir un `.oeproj` con el diálogo y abrirlo.
+    Open,
+    /// Volver al gestor.
+    Close,
+}
+
 /// Une viewport (GPU), escena (ECS) y generación de mundo bajo el contrato
 /// [`EditorHost`] del shell.
 struct Host<'a> {
@@ -90,7 +93,7 @@ struct Host<'a> {
 }
 
 impl EditorHost for Host<'_> {
-    fn viewport_3d(&mut self, ui: &mut omega_editor_ui::egui::Ui, area: AreaId) {
+    fn viewport_3d(&mut self, ui: &mut egui::Ui, area: AreaId) {
         let Some(worldgen) = self.worldgen.as_deref_mut() else {
             self.viewport.viewport_3d(ui, area);
             return;
@@ -105,12 +108,7 @@ impl EditorHost for Host<'_> {
             });
     }
 
-    fn editor_area(
-        &mut self,
-        ui: &mut omega_editor_ui::egui::Ui,
-        area: AreaId,
-        editor: EditorType,
-    ) -> bool {
+    fn editor_area(&mut self, ui: &mut egui::Ui, area: AreaId, editor: EditorType) -> bool {
         match editor {
             EditorType::Outliner => self.scene.outliner_ui(ui),
             EditorType::Properties => self.scene.properties_ui(ui),
@@ -145,8 +143,17 @@ impl EditorHost for Host<'_> {
         true
     }
 
-    fn file_menu(&mut self, ui: &mut omega_editor_ui::egui::Ui) -> bool {
-        use omega_editor_ui::egui::Button;
+    fn file_menu(&mut self, ui: &mut egui::Ui) -> bool {
+        for (label, request) in [
+            ("Nuevo proyecto…", ProjectRequest::New),
+            ("Abrir proyecto…", ProjectRequest::Open),
+            ("Cerrar proyecto", ProjectRequest::Close),
+        ] {
+            if ui.button(label).clicked() {
+                self.tools.project_request = Some(request);
+            }
+        }
+        ui.separator();
         let enabled = self.worldgen.is_some();
         for (label, shortcut, request) in [
             ("Nuevo mundo", "", FileRequest::New),
@@ -164,7 +171,7 @@ impl EditorHost for Host<'_> {
         true
     }
 
-    fn edit_menu(&mut self, ui: &mut omega_editor_ui::egui::Ui) -> bool {
+    fn edit_menu(&mut self, ui: &mut egui::Ui) -> bool {
         self.tools
             .history
             .menu_items(ui, self.scene, self.worldgen.as_deref_mut());
@@ -173,15 +180,15 @@ impl EditorHost for Host<'_> {
         true
     }
 
-    fn world_menu(&mut self, ui: &mut omega_editor_ui::egui::Ui) -> bool {
+    fn world_menu(&mut self, ui: &mut egui::Ui) -> bool {
         self.scene.world_menu(ui);
         true
     }
 }
 
 /// Ctrl+S / Ctrl+Shift+S / Ctrl+O (salvo si un campo de texto tiene el foco).
-fn file_shortcut(ctx: &omega_editor_ui::egui::Context) -> Option<FileRequest> {
-    use omega_editor_ui::egui::{Key, KeyboardShortcut, Modifiers};
+fn file_shortcut(ctx: &Context) -> Option<FileRequest> {
+    use egui::{Key, KeyboardShortcut, Modifiers};
     if ctx.egui_wants_keyboard_input() {
         return None;
     }
@@ -206,17 +213,14 @@ fn run_file_request(
     request: FileRequest,
     worldgen: &mut WorldGenState,
     tools: &mut WorldTools,
-    project: Option<&Project>,
+    project: &Project,
 ) -> Option<String> {
     use omega_world::save::{SAVE_EXTENSION, load_from, save_to};
     let dialog = || {
-        let d = rfd::FileDialog::new()
+        rfd::FileDialog::new()
             .add_filter("omegaEngine file (.oef)", &[SAVE_EXTENSION])
-            .set_file_name(format!("mundo.{SAVE_EXTENSION}"));
-        match project {
-            Some(p) => d.set_directory(p.worlds_dir()),
-            None => d,
-        }
+            .set_file_name(format!("mundo.{SAVE_EXTENSION}"))
+            .set_directory(project.worlds_dir())
     };
     match request {
         FileRequest::New => match world_file::new_world(worldgen) {
@@ -270,11 +274,366 @@ fn run_file_request(
     }
 }
 
+/// Marca de "guardado": versión del grafo/semilla y de las ediciones.
+fn world_marker(worldgen: Option<&WorldGenState>) -> (u64, u64) {
+    worldgen.map_or((0, 0), |w| (w.revision(), w.edit_generation()))
+}
+
+/// Proyecto abierto y todo lo que depende de él.
+struct Session {
+    project: Project,
+    shell: EditorShell,
+    scene: EditorScene,
+    /// Grafo de generación y semilla compartidos (viewport, nodos, mapa, semillas).
+    worldgen: Option<WorldGenState>,
+    tools: WorldTools,
+    /// [`world_marker`] del último guardado o carga.
+    saved: (u64, u64),
+}
+
+impl Session {
+    /// Abre `project`: layout, mundo por defecto y terreno del viewport.
+    fn open(project: Project, jobs: Option<&Arc<JobSystem>>, host: &mut ViewportHost) -> Self {
+        let (workspaces, warning) = layout::load_or_default(&project.layout_path());
+        let mut shell = EditorShell::new(workspaces);
+        let mut message = format!("Proyecto {} abierto", project.name());
+        if let Some(w) = warning {
+            tracing::warn!(warning = %w, "layout");
+            message = w;
+        }
+        let mut tools = WorldTools::default();
+        tools.nodes.graph_path = project.default_graph_path();
+        let mut worldgen = match WorldGenState::new() {
+            Ok(w) => Some(w),
+            Err(e) => {
+                tracing::error!(error = %e, "grafo de generación por defecto inválido");
+                message = format!("WorldGen: {e}");
+                None
+            }
+        };
+        if let Some(state) = worldgen.as_mut() {
+            let path = project.default_world_path();
+            let loaded = omega_world::save::load_from(&path)
+                .map_err(|e| e.to_string())
+                .and_then(|save| world_file::apply_save(state, save));
+            match loaded {
+                Ok(()) => tools.world_path = Some(path),
+                Err(e) => message = format!("No se pudo abrir {}: {e}", path.display()),
+            }
+        }
+        shell.set_message(message);
+
+        host.clear_terrain();
+        let mut camera = ViewportCamera::default();
+        if let (Some(jobs), Some(state)) = (jobs, &worldgen) {
+            place_camera_above(&mut camera, state, 0.0, 0.0);
+            host.set_terrain(TerrainView::new(Arc::clone(jobs)));
+        }
+        host.set_default_camera(camera);
+        host.reset_cameras();
+        tools.last_seed = worldgen.as_ref().map(WorldGenState::seed);
+        Self {
+            saved: world_marker(worldgen.as_ref()),
+            project,
+            shell,
+            scene: EditorScene::new(),
+            worldgen,
+            tools,
+        }
+    }
+
+    /// `true` si el mundo cambió desde la última carga o guardado.
+    fn is_dirty(&self) -> bool {
+        world_marker(self.worldgen.as_ref()) != self.saved
+    }
+
+    fn save_layout(&self, reason: SaveRequest) -> Option<String> {
+        match layout::save(&self.project.layout_path(), self.shell.workspaces()) {
+            Ok(()) if reason == SaveRequest::User => Some("Layout guardado".to_owned()),
+            Ok(()) => None,
+            Err(e) => {
+                tracing::error!(error = %e, "no se pudo guardar el layout");
+                Some(e.to_string())
+            }
+        }
+    }
+
+    /// Guarda el mundo en su archivo. `true` si quedó guardado.
+    fn save_world(&mut self) -> bool {
+        let Some(worldgen) = self.worldgen.as_mut() else {
+            return true;
+        };
+        let msg = run_file_request(FileRequest::Save, worldgen, &mut self.tools, &self.project);
+        let ok = msg.as_deref().is_some_and(|m| m.starts_with("Guardado"));
+        if ok {
+            self.saved = world_marker(self.worldgen.as_ref());
+        }
+        if let Some(msg) = msg {
+            self.shell.set_message(msg);
+        }
+        ok
+    }
+
+    /// UI del frame con el proyecto abierto.
+    fn ui(
+        &mut self,
+        ctx: &Context,
+        host: &mut ViewportHost,
+        jobs: Option<&JobSystem>,
+        stats: &FrameStats,
+    ) {
+        let Self {
+            shell,
+            scene,
+            worldgen,
+            tools,
+            ..
+        } = self;
+        tools
+            .history
+            .handle_shortcuts(ctx, scene, worldgen.as_mut());
+        if let Some(request) = file_shortcut(ctx) {
+            tools.file_request = Some(request);
+        }
+        scene.handle_shortcuts(ctx);
+        let mut editor_host = Host {
+            viewport: host,
+            scene,
+            worldgen: worldgen.as_mut(),
+            jobs,
+            tools,
+        };
+        shell.ui(ctx, &mut editor_host, stats);
+    }
+
+    /// Trabajo tras la UI: archivos, historial, mensajes, cámaras y terreno.
+    fn after_ui(&mut self, host: &mut ViewportHost) {
+        if let (Some(request), Some(worldgen)) =
+            (self.tools.file_request.take(), self.worldgen.as_mut())
+        {
+            let msg = run_file_request(request, worldgen, &mut self.tools, &self.project);
+            if matches!(
+                request,
+                FileRequest::Open | FileRequest::Save | FileRequest::SaveAs
+            ) && msg
+                .as_deref()
+                .is_some_and(|m| m.starts_with("Guardado") || m.starts_with("Abierto"))
+            {
+                self.saved = world_marker(self.worldgen.as_ref());
+            }
+            if let Some(msg) = msg {
+                self.shell.set_message(msg);
+            }
+        }
+        let Self {
+            shell,
+            scene,
+            worldgen,
+            tools,
+            ..
+        } = self;
+        if let Some(stroke) = tools.stroke.take() {
+            tools.history.push_terrain(stroke, scene);
+        }
+        tools.history.sync_scene(scene);
+        if let Some(msg) = scene.take_message() {
+            shell.set_message(msg);
+        }
+        if let Some(msg) = tools.history.take_message() {
+            shell.set_message(msg);
+        }
+        if let Some(target) = tools.jump.take() {
+            host.jump_to(target);
+        }
+        if let Some(worldgen) = worldgen.as_ref() {
+            let seed = worldgen.seed();
+            if tools.last_seed.is_some_and(|s| s != seed) {
+                // El suelo cambia bajo la cámara: subirla para no quedar enterrada.
+                if let Some(eye) = host.primary_camera().map(|c| c.target.as_dvec3()) {
+                    let ground = worldgen
+                        .compiled()
+                        .and_then(|f| surface_height(f.as_ref(), eye.x, eye.z))
+                        .unwrap_or(eye.y);
+                    host.jump_to(DVec3::new(eye.x, ground, eye.z));
+                }
+            }
+            tools.last_seed = Some(seed);
+        }
+        if let (Some(terrain), Some(worldgen)) = (host.terrain_mut(), worldgen.as_mut()) {
+            terrain.sync(worldgen);
+        }
+    }
+}
+
+/// Qué hacer al salir del proyecto actual.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Leave {
+    /// Volver al gestor.
+    ToManager,
+    /// Abrir otro proyecto.
+    Open(PathBuf),
+}
+
+/// Estado que existe una vez creada la ventana.
+struct Running {
+    gpu: Gpu,
+    egui: EguiIntegration,
+    host: ViewportHost,
+    /// Pool de trabajo largo; `None` si no se pudo crear (el editor sigue funcionando).
+    jobs: Option<Arc<JobSystem>>,
+    manager: ProjectManager,
+    session: Option<Session>,
+    /// Salida del proyecto pendiente de confirmar (hay cambios sin guardar).
+    confirm: Option<Leave>,
+    title: String,
+    frame_secs: f32,
+}
+
+impl Running {
+    /// Abre `project` (sustituye la sesión actual, que ya debe estar cerrada).
+    fn enter(&mut self, project: Project) {
+        self.manager.remember(project.manifest_path());
+        self.manager.error = None;
+        self.session = Some(Session::open(project, self.jobs.as_ref(), &mut self.host));
+    }
+
+    /// Abre el proyecto de `path` o deja el error en el gestor.
+    fn open_path(&mut self, path: &std::path::Path) {
+        match Project::open(path) {
+            Ok(project) => self.enter(project),
+            Err(e) => {
+                self.manager.error = Some(format!("No se pudo abrir {}: {e}", path.display()));
+            }
+        }
+    }
+
+    /// Cierra la sesión (guardando su layout) y hace `leave`.
+    fn leave(&mut self, leave: Leave) {
+        if let Some(session) = self.session.take() {
+            let _ = session.save_layout(SaveRequest::Changed);
+        }
+        self.host.clear_terrain();
+        match leave {
+            Leave::ToManager => {}
+            Leave::Open(path) => self.open_path(&path),
+        }
+    }
+
+    /// Pide salir del proyecto: directo si no hay cambios, si no con confirmación.
+    fn request_leave(&mut self, leave: Leave) {
+        if self.session.as_ref().is_some_and(Session::is_dirty) {
+            self.confirm = Some(leave);
+        } else {
+            self.leave(leave);
+        }
+    }
+
+    fn run_manager_action(&mut self, action: ManagerAction) {
+        match action {
+            ManagerAction::Open(path) => self.open_path(&path),
+            ManagerAction::Browse => {
+                if let Some(path) = pick_project_file() {
+                    self.open_path(&path);
+                }
+            }
+            ManagerAction::ChooseFolder => {
+                if let Some(dir) = rfd::FileDialog::new()
+                    .set_directory(&self.manager.parent)
+                    .pick_folder()
+                {
+                    self.manager.parent = dir;
+                }
+            }
+            ManagerAction::Create { parent, name } => match Project::create(&parent, &name) {
+                Ok(project) => self.enter(project),
+                Err(e) => self.manager.error = Some(format!("No se pudo crear el proyecto: {e}")),
+            },
+        }
+    }
+
+    /// Peticiones de proyecto del menú y respuesta a la confirmación (tras la UI).
+    fn handle_requests(&mut self, confirm_choice: Option<ConfirmChoice>) {
+        let project_request = self
+            .session
+            .as_mut()
+            .and_then(|s| s.tools.project_request.take());
+        match project_request {
+            Some(ProjectRequest::New | ProjectRequest::Close) => {
+                self.request_leave(Leave::ToManager);
+            }
+            Some(ProjectRequest::Open) => {
+                if let Some(path) = pick_project_file() {
+                    self.request_leave(Leave::Open(path));
+                }
+            }
+            None => {}
+        }
+        if let Some(choice) = confirm_choice {
+            let leave = self.confirm.take();
+            match (choice, leave) {
+                (ConfirmChoice::Save, Some(leave)) => {
+                    if self.session.as_mut().is_none_or(Session::save_world) {
+                        self.leave(leave);
+                    }
+                }
+                (ConfirmChoice::Discard, Some(leave)) => self.leave(leave),
+                _ => {}
+            }
+        }
+    }
+
+    fn desired_title(&self) -> String {
+        self.session.as_ref().map_or_else(
+            || BASE_TITLE.to_owned(),
+            |s| {
+                let dirty = if s.is_dirty() { " *" } else { "" };
+                format!("{}{dirty} — omegaEngine", s.project.name())
+            },
+        )
+    }
+}
+
+/// Diálogo para elegir un `.oeproj`.
+fn pick_project_file() -> Option<PathBuf> {
+    rfd::FileDialog::new()
+        .add_filter("Proyecto de omegaEngine (.oeproj)", &[PROJECT_EXTENSION])
+        .pick_file()
+}
+
+/// Ventana modal "cambios sin guardar". Devuelve la elección.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ConfirmChoice {
+    Save,
+    Discard,
+    Cancel,
+}
+
+fn confirm_ui(ctx: &Context) -> Option<ConfirmChoice> {
+    let mut choice = None;
+    // Modal: bloquea el resto de la UI (y el viewport) mientras está abierto.
+    egui::Modal::new(egui::Id::unique("omega_unsaved_changes")).show(ctx, |ui| {
+        ui.heading("Cambios sin guardar");
+        ui.label("El mundo tiene cambios sin guardar.");
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            if ui.button("Guardar y continuar").clicked() {
+                choice = Some(ConfirmChoice::Save);
+            }
+            if ui.button("Descartar").clicked() {
+                choice = Some(ConfirmChoice::Discard);
+            }
+            if ui.button("Cancelar").clicked() {
+                choice = Some(ConfirmChoice::Cancel);
+            }
+        });
+    });
+    choice
+}
+
 /// App del editor para [`omega_platform::run`].
 pub struct EditorApp {
-    /// `editor_layout.ron` del proyecto (sin proyecto: el del directorio de trabajo).
-    layout_path: PathBuf,
-    project: Option<Project>,
+    /// Proyecto pedido por línea de comandos (se abre en `init`).
+    initial: Option<PathBuf>,
     running: Option<Running>,
 }
 
@@ -285,27 +644,12 @@ impl Default for EditorApp {
 }
 
 impl EditorApp {
-    /// App con `project` abierto (o sin proyecto).
+    /// App que abre `project` (un `.oeproj` o su carpeta) al arrancar, o el gestor.
     #[must_use]
-    pub fn new(project: Option<Project>) -> Self {
+    pub fn new(project: Option<PathBuf>) -> Self {
         Self {
-            layout_path: project
-                .as_ref()
-                .map_or_else(|| PathBuf::from(LAYOUT_FILE_NAME), Project::layout_path),
-            project,
+            initial: project,
             running: None,
-        }
-    }
-
-    fn save_layout(&self, reason: SaveRequest) -> Option<String> {
-        let running = self.running.as_ref()?;
-        match layout::save(&self.layout_path, running.shell.workspaces()) {
-            Ok(()) if reason == SaveRequest::User => Some("Layout guardado".to_owned()),
-            Ok(()) => None,
-            Err(e) => {
-                tracing::error!(error = %e, "no se pudo guardar el layout");
-                Some(e.to_string())
-            }
         }
     }
 }
@@ -319,14 +663,6 @@ impl App for EditorApp {
         let egui = EguiIntegration::new(&window, &gpu);
         let theme = Theme::load_or_default(std::path::Path::new(DEFAULT_THEME_PATH));
         theme.apply(egui.context());
-        let mut host = ViewportHost::new(theme.viewport_bg);
-
-        let (workspaces, warning) = layout::load_or_default(&self.layout_path);
-        let mut shell = EditorShell::new(workspaces);
-        if let Some(w) = warning {
-            tracing::warn!(warning = %w, "layout");
-            shell.set_message(w);
-        }
         let jobs = match JobSystem::new(0) {
             Ok(j) => Some(Arc::new(j)),
             Err(e) => {
@@ -334,47 +670,21 @@ impl App for EditorApp {
                 None
             }
         };
-        let worldgen = match WorldGenState::new() {
-            Ok(w) => Some(w),
-            Err(e) => {
-                tracing::error!(error = %e, "grafo de generación por defecto inválido");
-                shell.set_message(format!("WorldGen: {e}"));
-                None
-            }
-        };
-        let mut worldgen = worldgen;
-        let mut tools = WorldTools::default();
-        if let (Some(project), Some(state)) = (&self.project, worldgen.as_mut()) {
-            tools.nodes.graph_path = project.default_graph_path();
-            let path = project.default_world_path();
-            let loaded = omega_world::save::load_from(&path)
-                .map_err(|e| e.to_string())
-                .and_then(|save| world_file::apply_save(state, save));
-            match loaded {
-                Ok(()) => {
-                    shell.set_message(format!("Proyecto {} abierto", project.name()));
-                    tools.world_path = Some(path);
-                }
-                Err(e) => shell.set_message(format!("No se pudo abrir {}: {e}", path.display())),
-            }
-        }
-        if let (Some(jobs), Some(worldgen)) = (&jobs, &worldgen) {
-            let mut camera = ViewportCamera::default();
-            place_camera_above(&mut camera, worldgen, 0.0, 0.0);
-            host.set_default_camera(camera);
-            host.set_terrain(TerrainView::new(Arc::clone(jobs)));
-        }
-        self.running = Some(Running {
+        let mut running = Running {
             gpu,
             egui,
-            host,
-            shell,
-            scene: EditorScene::new(),
+            host: ViewportHost::new(theme.viewport_bg),
             jobs,
-            worldgen,
-            tools,
+            manager: ProjectManager::load_default(),
+            session: None,
+            confirm: None,
+            title: BASE_TITLE.to_owned(),
             frame_secs: 1.0 / 60.0,
-        });
+        };
+        if let Some(path) = self.initial.take() {
+            running.open_path(&path);
+        }
+        self.running = Some(running);
         Ok(())
     }
 
@@ -407,89 +717,67 @@ impl App for EditorApp {
                 0.0
             },
             frame_ms: r.frame_secs * 1000.0,
-            seed: r.worldgen.as_ref().map_or(0, WorldGenState::seed),
-            entities: r.scene.entity_count(),
+            seed: r
+                .session
+                .as_ref()
+                .and_then(|s| s.worldgen.as_ref())
+                .map_or(0, WorldGenState::seed),
+            entities: r.session.as_ref().map_or(0, |s| s.scene.entity_count()),
             jobs_queued: r.jobs.as_deref().map_or(0, JobSystem::queued),
             jobs_running: r.jobs.as_deref().map_or(0, JobSystem::running),
         };
 
+        let mut manager_action = None;
+        let mut confirm_choice = None;
         let Running {
-            gpu,
             egui,
             host,
-            shell,
-            scene,
-            worldgen,
             jobs,
-            tools,
+            manager,
+            session,
+            confirm,
             ..
         } = r;
         let output = egui.run(ctx.window, |ui_ctx| {
-            tools
-                .history
-                .handle_shortcuts(ui_ctx, scene, worldgen.as_mut());
-            if let Some(request) = file_shortcut(ui_ctx) {
-                tools.file_request = Some(request);
+            match session.as_mut() {
+                Some(session) => session.ui(ui_ctx, host, jobs.as_deref(), &stats),
+                None => manager_action = manager.ui(ui_ctx),
             }
-            scene.handle_shortcuts(ui_ctx);
-            let mut editor_host = Host {
-                viewport: host,
-                scene,
-                worldgen: worldgen.as_mut(),
-                jobs: jobs.as_deref(),
-                tools,
-            };
-            shell.ui(ui_ctx, &mut editor_host, &stats);
+            if confirm.is_some() {
+                confirm_choice = confirm_ui(ui_ctx);
+            }
         });
-        if let (Some(request), Some(worldgen)) = (tools.file_request.take(), worldgen.as_mut())
-            && let Some(msg) = run_file_request(request, worldgen, tools, self.project.as_ref())
-        {
-            shell.set_message(msg);
+
+        if let Some(session) = r.session.as_mut() {
+            session.after_ui(&mut r.host);
         }
-        if let Some(stroke) = tools.stroke.take() {
-            tools.history.push_terrain(stroke, scene);
+        if let Some(action) = manager_action {
+            r.run_manager_action(action);
         }
-        tools.history.sync_scene(scene);
-        if let Some(msg) = scene.take_message() {
-            shell.set_message(msg);
-        }
-        if let Some(msg) = tools.history.take_message() {
-            shell.set_message(msg);
+        r.handle_requests(confirm_choice);
+
+        let title = r.desired_title();
+        if title != r.title {
+            ctx.window.set_title(&title);
+            r.title = title;
         }
 
-        if let Some(target) = tools.jump.take() {
-            host.jump_to(target);
+        if let Some(mut frame) = r.gpu.begin_frame()? {
+            r.host.render(&r.gpu, &mut frame.encoder, &mut r.egui);
+            r.egui
+                .paint(&r.gpu, &mut frame, output, Some(wgpu::Color::BLACK));
+            r.gpu.end_frame(frame);
         }
-        if let Some(worldgen) = worldgen.as_ref() {
-            let seed = worldgen.seed();
-            if tools.last_seed.is_some_and(|s| s != seed) {
-                // El suelo cambia bajo la cámara: subirla para no quedar enterrada.
-                if let Some(eye) = host.primary_camera().map(|c| c.target.as_dvec3()) {
-                    let ground = worldgen
-                        .compiled()
-                        .and_then(|f| surface_height(f.as_ref(), eye.x, eye.z))
-                        .unwrap_or(eye.y);
-                    host.jump_to(DVec3::new(eye.x, ground, eye.z));
-                }
+
+        let mut quit = false;
+        if let Some(session) = r.session.as_mut() {
+            let save = session.shell.take_save_request();
+            quit = session.shell.take_quit_request();
+            if let Some(reason) = save
+                && let Some(msg) = session.save_layout(reason)
+            {
+                session.shell.set_message(msg);
             }
-            tools.last_seed = Some(seed);
-        }
-        if let (Some(terrain), Some(worldgen)) = (host.terrain_mut(), worldgen.as_mut()) {
-            terrain.sync(worldgen);
-        }
-        if let Some(mut frame) = gpu.begin_frame()? {
-            host.render(gpu, &mut frame.encoder, egui);
-            egui.paint(gpu, &mut frame, output, Some(wgpu::Color::BLACK));
-            gpu.end_frame(frame);
-        }
-
-        let save = r.shell.take_save_request();
-        let quit = r.shell.take_quit_request();
-        if let Some(reason) = save
-            && let Some(msg) = self.save_layout(reason)
-            && let Some(r) = &mut self.running
-        {
-            r.shell.set_message(msg);
         }
         Ok(if quit {
             FrameOutcome::Exit
@@ -500,37 +788,25 @@ impl App for EditorApp {
 
     fn exiting(&mut self) {
         // Guardado final del layout (también cubre cerrar con la X de la ventana).
-        let _ = self.save_layout(SaveRequest::Changed);
+        if let Some(session) = self.running.as_ref().and_then(|r| r.session.as_ref()) {
+            if session.is_dirty() {
+                tracing::warn!("se cierra el editor con cambios del mundo sin guardar");
+            }
+            let _ = session.save_layout(SaveRequest::Changed);
+        }
     }
 }
 
 /// Abre la ventana del editor y corre el bucle hasta cerrarla. `project_path` (un
-/// `.oeproj` o su carpeta) abre ese proyecto directamente; si falla se arranca sin él.
+/// `.oeproj` o su carpeta) abre ese proyecto directamente; sin él, o si falla, se muestra
+/// el gestor de proyectos.
 ///
 /// # Errors
 /// [`PlatformError`] si no se pudo crear la ventana o el bucle falló.
 pub fn run(project_path: Option<PathBuf>) -> Result<(), PlatformError> {
-    let project = project_path.and_then(|path| match Project::open(&path) {
-        Ok(p) => Some(p),
-        Err(e) => {
-            tracing::error!(error = %e, path = %path.display(), "no se pudo abrir el proyecto");
-            None
-        }
-    });
-    if let (Some(p), Some(recent_path)) = (&project, RecentProjects::default_path()) {
-        let mut recent = RecentProjects::load(&recent_path);
-        recent.touch(p.manifest_path());
-        if let Err(e) = recent.save(&recent_path) {
-            tracing::warn!(error = %e, "no se pudo guardar la lista de recientes");
-        }
-    }
-    let title = project.as_ref().map_or_else(
-        || "omegaEngine — Editor".to_owned(),
-        |p| format!("{} — omegaEngine", p.name()),
-    );
     let config = WindowConfig {
-        title,
+        title: BASE_TITLE.to_owned(),
         ..WindowConfig::default()
     };
-    omega_platform::run(config, EditorApp::new(project))
+    omega_platform::run(config, EditorApp::new(project_path))
 }

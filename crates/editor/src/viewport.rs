@@ -108,6 +108,18 @@ impl ViewportHost {
         self.default_camera = camera;
     }
 
+    /// Devuelve todas las cámaras a la cámara por defecto (p. ej. al abrir otro proyecto).
+    pub fn reset_cameras(&mut self) {
+        for viewport in self.viewports.values_mut() {
+            viewport.camera = self.default_camera;
+        }
+    }
+
+    /// Quita el terreno (los viewports vuelven a mostrar solo el grid).
+    pub fn clear_terrain(&mut self) {
+        self.terrain = None;
+    }
+
     /// Activa el terreno procedural en todos los viewports.
     pub fn set_terrain(&mut self, terrain: TerrainView) {
         self.terrain = Some(terrain);

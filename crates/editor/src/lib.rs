@@ -13,6 +13,7 @@ pub mod layout;
 pub mod map2d;
 pub mod node_editor;
 pub mod project;
+pub mod project_manager;
 pub mod scene;
 pub mod sculpt;
 pub mod seeds;
