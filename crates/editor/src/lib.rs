@@ -8,6 +8,7 @@
 pub mod area;
 pub mod inspector;
 pub mod layout;
+pub mod node_editor;
 pub mod scene;
 pub mod shell;
 pub mod terrain_view;
@@ -15,6 +16,7 @@ pub mod undo;
 pub mod viewport;
 pub mod workspace;
 pub mod worldgen;
+pub mod worldgen_ui;
 
 mod host;
 
