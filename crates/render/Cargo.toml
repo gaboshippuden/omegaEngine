@@ -1,0 +1,16 @@
+[package]
+name = "omega_render"
+description = "Dispositivo wgpu, render graph, materiales, GPU culling e instancing."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+omega_core.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+wgpu.workspace = true
