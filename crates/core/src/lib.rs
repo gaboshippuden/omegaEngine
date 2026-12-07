@@ -2,6 +2,7 @@
 //!
 //! Regla de arquitectura: `omega_core` no depende de ningún otro crate del workspace.
 
+pub mod coords;
 pub mod error;
 pub mod log;
 pub mod profiling;

@@ -8,8 +8,15 @@
 //! - [`TypeRegistry`]: registro determinista (`BTreeMap`) por nombre de tipo.
 //!
 //! Los tipos que derivan `Reflect` deben implementar `Clone` (`clone_value` lo usa).
+//!
+//! También hay impls para `glam` (`Vec2`, `Vec3`, `Vec4`, `Quat`, `IVec3`, `I64Vec3`) y para
+//! `omega_core::coords::WorldPos`, todos como [`Struct`].
+
+// Permite usar `#[derive(Reflect)]` (que emite rutas `::omega_reflect::...`) dentro del crate.
+extern crate self as omega_reflect;
 
 mod error;
+mod external;
 mod info;
 mod primitives;
 mod registry;
@@ -19,6 +26,9 @@ use std::any::Any;
 pub use error::ReflectError;
 pub use info::{FieldInfo, FieldMeta, PrimitiveKind, RangeMeta, StructInfo, TypeInfo, TypeKind};
 pub use registry::{TypeRegistration, TypeRegistry};
+
+/// `#[derive(Reflect)]`: genera [`Typed`], [`Reflect`] y [`Struct`] (ver `omega_reflect_derive`).
+pub use omega_reflect_derive::Reflect;
 
 /// `TypeInfo` estático de un tipo, sin necesitar una instancia.
 pub trait Typed {
@@ -151,4 +161,24 @@ pub fn apply_struct(target: &mut dyn Struct, value: &dyn Reflect) -> Result<(), 
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{Reflect, Struct, Typed};
+
+    /// El derive funciona dentro del propio crate gracias a `extern crate self`.
+    #[derive(Reflect, Clone, Default)]
+    struct Local {
+        #[reflect(step = 2)]
+        n: u32,
+    }
+
+    #[test]
+    fn derive_inside_crate() {
+        let info = Local::static_info();
+        assert_eq!(info.type_name, "omega_reflect::tests::Local");
+        assert_eq!(info.fields()[0].meta.step, Some(2.0));
+        assert_eq!(Local { n: 3 }.field_count(), 1);
+    }
 }
