@@ -24,7 +24,6 @@ dependencias sin usar); al empezar a usar una de la tabla "Previstas" se mueve a
 | `serde` | 1 (feature `derive`) | `omega_editor`, `omega_editor_ui` | Serialización de layout y tema. |
 | `ron` | 0.12 | `omega_editor::layout`, `omega_editor_ui::theme` | `editor_layout.ron`, `assets/editor/theme.ron`. |
 | `rayon` | 1.12 | `omega_jobs` | Pool de hilos del job system. |
-| `crossbeam` | 0.8 | `omega_jobs` | Canales/colas del job system. |
 | `syn` | 2 (feature `full`) | `omega_reflect_derive` | Parseo del `#[derive(Reflect)]`. Fuera de la lista §4: aprobado por el usuario el 2026-12-07. |
 | `quote` | 1 | `omega_reflect_derive` | Generación de código del derive. Aprobado 2026-12-07. |
 | `proc-macro2` | 1 | `omega_reflect_derive` | Tokens del derive. Aprobado 2026-12-07. |
@@ -35,6 +34,7 @@ dependencias sin usar); al empezar a usar una de la tabla "Previstas" se mueve a
 |---|---|---|---|
 | `egui_dock` | 0.23 | — | No usado: las áreas estilo Blender son propias (ADR 0003). Se mantiene aprobado por si un editor necesita pestañas internas. |
 | `puffin_egui` | — | M1 | **Conflicto:** la última (0.30) requiere egui 0.33, incompatible con egui 0.38. Opciones a decidir en M1: esperar versión nueva, panel de profiler propio leyendo `puffin` directamente, o fijar otra versión. |
+| `crossbeam` | 0.8 | — | Aprobado; no hizo falta en el job system de M2 (`Mutex<BinaryHeap>` + rayon). |
 | `bincode` | 2.0.1 | M4 | Existe una 3.0.0 (dic. 2025) que hay que revisar antes de usar; por precaución se prevé 2.0.1. |
 | `lz4_flex` | 0.14 | M4 | Compresión de saves. |
 | `xxhash-rust` | 0.8 | M3 | Hash estable para semillas. |

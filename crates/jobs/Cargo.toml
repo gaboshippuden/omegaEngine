@@ -11,6 +11,5 @@ workspace = true
 
 [dependencies]
 rayon.workspace = true
-crossbeam.workspace = true
 thiserror.workspace = true
 tracing.workspace = true

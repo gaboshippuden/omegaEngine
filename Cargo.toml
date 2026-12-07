@@ -49,7 +49,6 @@ serde = { version = "1", features = ["derive"] }
 ron = "0.12"
 # M2 (aprobadas 2026-12-07)
 rayon = "1.12"
-crossbeam = "0.8"
 syn = { version = "2", features = ["full"] }
 quote = "1"
 proc-macro2 = "1"
